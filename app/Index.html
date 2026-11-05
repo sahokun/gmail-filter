@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="ja">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{color-scheme:light;--ink:#183047;--muted:#5b6b7e;--blue:#2256b2;--line:#d5deea;--bg:#f2f5f9}*{box-sizing:border-box}body{margin:0;color:var(--ink);background:var(--bg);font:14px/1.5 system-ui,-apple-system,sans-serif}button,input,select,textarea{font:inherit;color:inherit}button{min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:white;cursor:pointer}button.primary{background:var(--blue);border-color:var(--blue);color:white}button.danger{color:#a72436}button:disabled{opacity:.45;cursor:wait}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid #ae6e08;outline-offset:2px}input:not([type=checkbox]),select,textarea{width:100%;min-height:44px;border:1px solid #95a5ba;border-radius:6px;background:white;padding:8px;font-size:16px}input[type=checkbox]{width:19px;height:19px;accent-color:var(--blue);flex-shrink:0}textarea{min-height:80px;resize:vertical}h1{font-size:19px;margin:0}h2{font-size:18px;margin:8px 0}h3{font-size:15px}p{margin:6px 0}main{max-width:900px;margin:auto;padding:0 12px 140px}.top{position:sticky;top:0;background:var(--bg);z-index:2;padding:12px 0 6px}.line{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.line>*{min-width:0}.spread{justify-content:space-between}.muted{color:var(--muted);font-size:12px}.tabs{display:flex;gap:6px;margin:8px 0}.tabs button{flex:1}.tabs button[aria-selected=true]{background:#dce9ff;border-color:#2256b2;color:#174a9d}.filters{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}.filters select{font-size:13px;min-height:38px}.row{display:flex;align-items:stretch;background:white;border-bottom:1px solid var(--line);min-height:67px}.row.selected{background:#ebf2ff}.pick{display:flex;align-items:center;justify-content:center;min-width:42px;padding:4px;cursor:pointer}.open-row{flex:1;text-align:left;min-width:0;border:0;border-radius:0;background:transparent;padding:7px 6px}.summary,.actionline{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;overflow:hidden;overflow-wrap:anywhere}.summary{font-weight:600;font-size:13px}.actionline{font-size:12px;color:#526478}.badge{font-size:11px;border-radius:4px;background:#fff0ce;color:#835400;padding:1px 5px;margin-right:4px}.dense .row{min-height:56px}.dense .summary{font-size:12px}.dense .actionline{font-size:11px}.comfortable .row{min-height:82px}.comfortable .summary{font-size:15px;-webkit-line-clamp:2}.panel{background:white;border:1px solid var(--line);padding:14px;border-radius:10px;margin:10px 0}.empty{padding:30px 12px;text-align:center;color:var(--muted)}#status{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}#status.error{color:#a72436}.bottom{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--line);padding:8px max(12px,env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom));z-index:3}.bottom>div{max-width:876px;margin:auto}.bottom .line{gap:6px}.bottom button{flex:1}.selection{padding-bottom:6px}dialog{width:min(680px,100%);max-height:94dvh;border:1px solid var(--line);border-radius:14px;padding:0;color:var(--ink)}dialog::backdrop{background:#16263b80}.dialog-head{position:sticky;top:0;background:white;z-index:1;padding:10px 16px;border-bottom:1px solid var(--line)}.dialog-body{padding:12px 16px 24px}.dialog-foot{position:sticky;bottom:0;padding:10px 16px;background:white;border-top:1px solid var(--line)}label.field{display:block;margin:12px 0 4px;font-weight:600}.check{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}.check input{margin:0}.pair{display:grid;grid-template-columns:1fr 100px;gap:6px}.three{display:grid;grid-template-columns:1fr 1fr 85px;gap:6px}.help{font-size:12px;color:var(--muted);margin:4px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;background:#f3f5f9;padding:8px}summary{min-height:44px;padding:10px 0;cursor:pointer}.diff{border-bottom:1px solid var(--line);padding:8px 0;overflow-wrap:anywhere}.warn{background:#fff5db;border-left:3px solid #bd830a;padding:8px}.full{width:100%}[hidden]{display:none!important}@media(max-width:480px){dialog{width:100%;max-width:100%;max-height:100dvh;height:100dvh;margin:0;border:0;border-radius:0}.dialog-body{padding-bottom:90px}.dialog-foot{position:fixed;bottom:0;left:0;right:0;padding-bottom:calc(10px + env(safe-area-inset-bottom))}}
+progress{display:block;width:100%;height:12px;accent-color:var(--blue);margin:8px 0}#run-current{font-size:13px;overflow-wrap:anywhere}#run-panel{scroll-margin-top:260px}
+</style></head>
+<body><main>
+<header class="top">
+<div class="line spread"><h1>Gmailフィルタ管理</h1><button id="menu" aria-label="管理メニュー">管理</button></div>
+<p id="account" class="muted">接続しています…</p>
+<div class="tabs" role="tablist" aria-label="管理対象"><button id="tab-filters" role="tab" aria-selected="true">フィルタ <span id="rule-total"></span></button><button id="tab-allow" role="tab" aria-selected="false">迷惑メールにしない <span id="allow-total"></span></button></div>
+<input id="search" type="search" aria-label="アドレス・件名・ラベルで検索" placeholder="アドレス・件名・ラベルで検索" autocomplete="off">
+<div class="filters"><select id="label-filter" aria-label="ラベルで絞り込み"><option value="">すべてのラベル</option></select><select id="action-filter" aria-label="処理で絞り込み"><option value="">すべての処理</option><option value="INBOX">アーカイブ</option><option value="SPAM">迷惑メールにしない</option><option value="TRASH">ゴミ箱</option><option value="changed">変更あり</option></select></div>
+<div class="line spread"><span id="count" class="muted"></span><label class="check muted"><input id="select-all" type="checkbox">検索結果を全選択</label></div>
+</header>
+<p id="status" role="status" aria-live="polite">読み込み中…</p>
+<section id="duplicates-panel" class="panel" hidden><h2>取り込んだGmail設定の重複候補</h2><p id="duplicates-count"></p><p class="help">最後に取り込んだ設定を比較しています。条件の表記が同じものを表示し、検索式の意味が同じかは推測しません。自動削除・統合はしません。</p><p id="duplicates-guide" class="help"></p><div id="duplicates-list"></div></section>
+<section id="run-panel" class="panel" hidden><h2>反映の進行状況</h2><p id="run-status" role="status" aria-live="polite"></p><progress id="run-progress" max="1" value="0" aria-label="完了した反映操作"></progress><p id="run-counts" class="help"></p><p id="run-current"></p><p class="help">追加・削除それぞれを1操作として数えます。完了した操作からGmailに反映されます。</p><p id="run-error" class="warn" hidden></p><div id="run-actions" class="line"><button id="continue" class="primary">反映を続ける</button><button id="inspect">状態を再確認</button></div><div id="recovery"></div></section>
+<section id="welcome" class="panel" hidden><h2>既存フィルタの管理を始める</h2><p>Gmailの現在の設定を読み込み、編集用の下書きを作ります。Gmailの設定は変更しません。以前の取り込みシートも残ります。</p><button id="initialize" class="primary">Gmailから読み込んで開始</button></section>
+<section id="allow-help" class="panel" hidden><p>登録した送信元全体を「迷惑メールにしない」にします。他のフィルタの条件や処理は変更しません。</p><p class="help">既存フィルタの条件は勝手に変更しません。削除しても、別の既存フィルタの「迷惑メールにしない」は残る場合があります。</p></section>
+<p id="legacy-note" class="warn" hidden>旧版で通常フィルタを統合した履歴があります。変更確認では個別フィルタへの分割が含まれる場合があります。内容と件数を確認してから反映してください。</p><p id="exclusion-note" class="warn" hidden>旧版の自動除外は廃止しました。次の変更確認には、管理中のルールから自動除外を取り除く変更が含まれる場合があります。元から入力した除外条件は残します。確認して反映するまでGmailは変わりません。</p><div id="list"></div><button id="more" class="full" hidden>さらに50件表示</button>
+
+</main>
+<footer class="bottom"><div><div id="run-compact" hidden><p id="run-compact-text" class="help"></p><progress id="run-compact-progress" max="1" value="0" aria-label="反映進捗"></progress></div><div id="selection" class="line selection" hidden><span id="selected-count"></span><button id="bulk">一括変更</button><button id="delete-selected" class="danger">削除</button><button id="clear-selection">解除</button></div><div class="line"><button id="add">＋ 新規</button><button id="review" class="primary">変更を確認 <span id="dirty-count"></span></button></div></div></footer>
+<dialog id="editor"><div class="dialog-head line spread"><h2 id="editor-title">ルール編集</h2><button data-close="editor">閉じる</button></div><div class="dialog-body">
+<div id="condition-step"><p class="muted">1 / 2　条件</p><p class="help">異なる項目同士はAND（すべて一致）。From・To・件名はそのまま入力、または複数指定を選べます。高度な検索式は「含む・検索式」に入力します。</p>
+<div id="condition-fields"></div>
+<label class="field" for="size">サイズ</label><div class="three"><select id="size-comparison"><option value="larger">より大きい</option><option value="smaller">より小さい</option></select><input id="size" type="number" min="0" step="1" aria-label="サイズ値"><select id="size-unit" aria-label="サイズ単位"><option value="1">B</option><option value="1024">KB</option><option value="1048576">MB</option></select></div>
+<label class="check"><input id="attachment" type="checkbox">添付ファイルあり</label><label class="check"><input id="exclude-chats" type="checkbox">チャットを除外</label>
+</div>
+<div id="action-step" hidden><p class="muted">2 / 2　処理</p><div id="action-fields"></div><p class="help">「迷惑メールにしない」は、このフィルタの条件に一致するメールだけに適用します。専用アドレス帳には移動せず、このフィルタとして個別に管理します。</p>
+<label class="field" for="user-label">付けるラベル</label><select id="user-label"></select>
+<label class="field" for="importance">重要マーク</label><select id="importance"><option value="">指定なし</option><option value="yes">常に重要</option><option value="no">重要にしない</option></select>
+<label class="field" for="category">カテゴリ</label><select id="category"><option value="">指定なし</option><option value="CATEGORY_PERSONAL">メイン</option><option value="CATEGORY_SOCIAL">ソーシャル</option><option value="CATEGORY_PROMOTIONS">プロモーション</option><option value="CATEGORY_UPDATES">新着</option><option value="CATEGORY_FORUMS">フォーラム</option></select>
+<label class="field" for="forward">転送先（Gmailで確認済み）</label><select id="forward"></select><p id="forward-note" class="help"></p>
+<p class="help">迷惑メールフォルダへの移動は未対応です。ゴミ箱へ移動する場合は、上の処理で明示的に選択してください。</p>
+</div>
+<p id="editor-error" class="warn" hidden></p><details><summary>保存されている設定・ルールID</summary><pre id="raw"></pre></details>
+</div><div class="dialog-foot line"><button id="editor-back" hidden>条件に戻る</button><button id="editor-next" class="primary">処理を選ぶ</button><button id="editor-save" class="primary" hidden>下書きに保存</button><button id="editor-delete" class="danger">削除を下書きに保存</button></div></dialog>
+<dialog id="addresses"><div class="dialog-head line spread"><h2>迷惑メールにしないアドレス</h2><button data-close="addresses">閉じる</button></div><div class="dialog-body"><p>改行・空白・カンマ区切りで複数貼り付けできます。同じアドレスはまとめます。</p><label class="field" for="address-input">メールアドレス</label><textarea id="address-input" rows="8" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="shop@example.com"></textarea><p id="address-error" class="warn" hidden></p></div><div class="dialog-foot"><button id="address-save" class="primary full">追加して下書きに保存</button></div></dialog>
+<dialog id="bulk-dialog"><div class="dialog-head line spread"><h2>選択したルールを一括変更</h2><button data-close="bulk-dialog">閉じる</button></div><div class="dialog-body"><p id="bulk-count"></p><p class="help">指定した項目だけ変更し、その他の条件・処理は保持します。「迷惑メールにしない」も各フィルタの条件に一致するメールだけに適用します。アドレス帳へは移動しません。</p><div id="bulk-fields"></div><label class="field" for="bulk-label">付けるラベル</label><select id="bulk-label"></select><label class="field" for="bulk-importance">重要マーク</label><select id="bulk-importance"><option value="keep">変更しない</option><option value="">指定を外す</option><option value="yes">常に重要</option><option value="no">重要にしない</option></select><label class="field" for="bulk-category">カテゴリ</label><select id="bulk-category"></select><label class="field" for="bulk-forward">転送先</label><select id="bulk-forward"></select><p id="bulk-error" class="warn" hidden></p></div><div class="dialog-foot"><button id="bulk-save" class="primary full">下書きに保存</button></div></dialog>
+<dialog id="preview"><div class="dialog-head line spread"><h2>Gmailへ反映する変更</h2><button data-close="preview">戻る</button></div><div class="dialog-body"><p id="preview-count"></p><p class="warn">新しい設定を作成してから古い設定を削除します。一時的に両方の条件が有効になります。全件を同時に切り替える機能ではありません。転送の変更には特に注意してください。</p><p class="help">専用アドレス帳の変更は、その登録をまとめたフィルタに反映されます。他のフィルタへアドレスの除外条件を追加することはありません。</p><div id="preview-duplicates" class="warn" hidden></div><div id="preview-list"></div><label class="check"><input id="approve" type="checkbox">対象と処理を確認しました</label></div><div class="dialog-foot"><button id="apply" class="primary full" disabled>まとめて反映</button></div></dialog>
+<dialog id="settings"><div class="dialog-head line spread"><h2>管理</h2><button data-close="settings">閉じる</button></div><div class="dialog-body">
+<details id="module-versions"><summary>モジュールのバージョン</summary><p id="module-browser" class="help"></p><div id="module-list">確認中…</div><button id="module-refresh" type="button">バージョンを再確認</button></details>
+<details><summary>直近5回の反映処理時間</summary><p id="apply-timing" class="help" style="white-space:pre-wrap">この画面で反映すると表示されます。</p></details>
+<label class="field" for="density">一覧の表示密度</label><select id="density"><option value="normal">標準</option><option value="dense">コンパクト</option><option value="comfortable">ゆったり</option></select>
+<p class="help">フィルタは条件・処理が同じでも個別に管理します。専用の「迷惑メールにしない」画面へ登録したアドレスだけをまとめます。</p>
+<div class="line"><button id="refresh">Gmail変更を確認</button><button id="reload">保存した状態を再読込</button><button id="download">バックアップを保存</button><button id="restore-open">バックアップから編集を戻す</button></div><p class="help">「保存した状態を再読込」は、保存済みの下書き・反映状況を読み直します。通信が途切れた後の確認に使えます。Gmail側の変更を取り込む場合は「Gmail変更を確認」を選んでください。</p>
+<hr><div class="line"><button id="discard" class="danger">下書きを破棄</button><button id="reset" class="danger">下書きを破棄してGmailから再取得</button><button id="stop" class="danger">反映を打ち切り現在のGmailを採用</button></div><p class="help">打ち切りは既に行った変更を戻しません。現在のGmailを読み直して管理を再開します。以前の状態はスプレッドシートの管理履歴に残ります。</p></div></dialog>
+<dialog id="restore"><div class="dialog-head line spread"><h2 id="restore-title">バックアップから編集を戻す</h2><button data-close="restore">閉じる</button></div>
+<div class="dialog-body">
+<p>編集前・編集後・現在を比較し、未反映の変更だけを下書きへ戻します。ここではGmailを変更しません。</p>
+<div id="restore-file-panel"><label class="field" for="restore-file">保存したバックアップJSON</label><input id="restore-file" type="file" accept=".json,application/json"><p class="help">このアプリから保存した同じアカウントのファイルを選びます。</p></div>
+<button id="restore-read" class="full">内容を読み込んで比較</button>
+<p id="restore-summary" role="status" aria-live="polite"></p>
+<p id="restore-warning" class="warn" hidden></p>
+<div id="restore-list"></div>
+<label id="restore-approve-label" class="check" hidden><input id="restore-approve" type="checkbox">戻す内容と競合の選択を確認しました</label>
+</div><div class="dialog-foot"><button id="restore-save" class="primary full" disabled>復元した下書きを保存</button></div></dialog>
+<script>
+'use strict';
+const INDEX_MODULE_VERSION_ = '4.9';
+const $=id=>document.getElementById(id);
+const model={state:null,tab:'filter',selected:new Set(),visible:50,busy:false,editing:null,scroll:0};
+const conditions=[['from','From'],['to','To'],['subject','件名'],['query','含む・検索式'],['negatedQuery','含まない・検索式']];
+const actions=[['archive','受信トレイをスキップ','removeLabelIds','INBOX'],['read','既読にする','removeLabelIds','UNREAD'],['star','スターを付ける','addLabelIds','STARRED'],['trash','ゴミ箱へ移動','addLabelIds','TRASH'],['never','迷惑メールにしない','removeLabelIds','SPAM']];
+const copy=x=>JSON.parse(JSON.stringify(x));
+function el(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;}
+function option(value,text){const o=el('option',text);o.value=value;return o;}
+function message(text,error=false){$('status').textContent=text;$('status').classList.toggle('error',error);}
+function localError(id,error){$(id).hidden=!error;$(id).textContent=error?error.message:'';}
+function rpc(method,arg){return new Promise((resolve,reject)=>{let settled=false;const timer=setTimeout(()=>{settled=true;reject(new Error('応答を確認できません。保存・反映は続いている可能性があります。「保存した状態を再読込」で確認してください。'));},90000);const done=(fn,value)=>{if(settled)return;settled=true;clearTimeout(timer);fn(value);};try{const r=google.script.run.withSuccessHandler(v=>done(resolve,v)).withFailureHandler(e=>done(reject,new Error(e.message||'通信に失敗しました。')));if(arg===undefined)r[method]();else r[method](arg);}catch(e){done(reject,new Error('GASの公開URLから開いてください。'));}});}
+function running(){return model.state&&model.state.run&&model.state.run.status!=='complete';}
+function controls(){const ready=model.state&&model.state.initialized;document.querySelectorAll('button').forEach(b=>{b.disabled=model.busy;});$('review').disabled=model.busy||!ready||running();$('add').disabled=model.busy||!ready||running();$('bulk').disabled=model.busy||running()||model.tab!=='filter';$('delete-selected').disabled=model.busy||running();$('apply').disabled=model.busy||!$('approve').checked;$('stop').disabled=model.busy||!running();$('discard').disabled=model.busy||!ready||running();$('reset').disabled=model.busy||!ready||running();$('refresh').disabled=model.busy||!ready||running();$('download').disabled=model.busy||!ready;$('editor-save').disabled=model.busy||running();$('editor-delete').disabled=model.busy||running();$('select-all').disabled=model.busy||!ready;$('restore-open').disabled=model.busy||!ready||running();$('restore-save').disabled=model.busy||!restoreReady();}
+async function task(fn){if(model.busy)return;document.querySelectorAll('.dialog-error').forEach(n=>n.remove());model.busy=true;controls();try{await fn();}catch(e){message(e.message,true);const dialog=document.querySelector('dialog[open] .dialog-body');if(dialog){const alert=el('p',e.message,'warn dialog-error');alert.setAttribute('role','alert');dialog.prepend(alert);alert.tabIndex=-1;alert.focus({preventScroll:true});dialog.closest('dialog').scrollTop=0;}}finally{model.busy=false;controls();}}
+function accept(state){model.state=state;const valid=new Set((state.rules||[]).map(r=>r.id));model.selected.forEach(id=>{if(!valid.has(id))model.selected.delete(id);});render();}
+// Compact replies contain only verified progress; a mismatch must stop, never retry.
+function acceptApply(state) {
+ if(state.responseType) {
+  const current=model.state,run=current?.run;
+  if(state.responseType!=='apply-progress-v1'||!run||run.status!=='running'||run.inflight||
+     state.runId!==run.id||state.baseRevision!==current.revision||
+     !Number.isInteger(state.revision)||state.revision<=current.revision||
+     state.index!==run.index+1||state.index>run.operations.length||
+     state.status!=='running'||state.inflight!==null||state.error!=='')
+   throw new Error('反映応答と画面の状態が一致しません。自動続行を停止しました。「保存した状態を再読込」で確認してください。');
+  current.revision=state.revision;current.updatedAt=state.updatedAt;
+  Object.assign(run,{index:state.index,status:state.status,inflight:null,error:''});
+  current.progress={done:run.index,total:run.operations.length,status:run.status,error:'',inflight:null};
+  current.duplicateReplacement=null;current.duplicateRecoveryReason='';
+  renderRun();controls();
+ } else accept(state); // Old servers and terminal/recovery states return the full workspace.
+}
+function showApplyTiming(reply,elapsed) {
+ const t=reply.applyTiming,seconds=ms=>(ms/1000).toFixed(2)+'秒';
+ const line=(reply.run?.status==='complete'?'最終確認':'操作 '+(reply.index??reply.run?.index??'?'))+': 通信 '+seconds(elapsed)+
+  (t?' ／ サーバー内 '+seconds(t.totalMs)+'（履歴読込 '+seconds(t.readMs)+'、Gmail確認 '+seconds(t.gmailCheckMs)+'、保存・照合 '+seconds(t.saveMs)+'、Gmail変更 '+seconds(t.gmailMutationMs)+'、応答準備 '+seconds(t.responseMs)+'）':' ／ 内訳はサーバー版の更新後に表示されます。')+
+  '。';
+ model.applyTimings=[...(model.applyTimings||[]),line].slice(-5);
+ $('apply-timing').textContent=model.applyTimings.join('\n')+'\nサーバー内のその他処理・通信待ち・ブラウザ描画は各内訳に含みません。画面を開き直すと消えます。';
+}
+function labelName(id){return (model.state.labels||[]).find(l=>l.id===id)?.name||id;}
+function summary(r){if(r.kind==='allow')return r.email;const c=r.body.criteria;return Object.entries(c).filter(([k,v])=>v!==false&&v!=='').map(([k,v])=>(conditions.find(x=>x[0]===k)?.[1]||({hasAttachment:'添付',excludeChats:'チャット除外',size:'サイズ',sizeComparison:'比較'})[k]||k)+': '+(typeof v==='object'?JSON.stringify(v):v)).join(' / ')||'条件なし';}
+function actionText(r){if(r.kind==='allow')return '迷惑メールにしない（送信元全体）';const a=r.body.action;const add={STARRED:'スター',IMPORTANT:'重要',TRASH:'ゴミ箱',SPAM:'迷惑メール',CATEGORY_PERSONAL:'メイン',CATEGORY_SOCIAL:'ソーシャル',CATEGORY_PROMOTIONS:'プロモーション',CATEGORY_UPDATES:'新着',CATEGORY_FORUMS:'フォーラム'};const rem={INBOX:'アーカイブ',UNREAD:'既読',SPAM:'迷惑メールにしない',IMPORTANT:'重要にしない',STARRED:'スター解除'};return [...(a.addLabelIds||[]).map(id=>add[id]||'ラベル: '+labelName(id)),...(a.removeLabelIds||[]).map(id=>rem[id]||'解除: '+labelName(id)),...(a.forward?['転送: '+a.forward]:[])].join(' · ');}
+function changed(r){const old=model.state.appliedRules.find(x=>x.id===r.id);return !old||JSON.stringify(old)!==JSON.stringify(r);}
+function filtered(){if(!model.state?.initialized)return [];const q=$('search').value.trim().toLowerCase(),label=$('label-filter').value,action=$('action-filter').value;return model.state.rules.filter(r=>r.kind===model.tab).filter(r=>!q||(summary(r)+' '+actionText(r)+' '+r.id).toLowerCase().includes(q)).filter(r=>!label||r.body?.action.addLabelIds?.includes(label)).filter(r=>!action||(action==='changed'?changed(r):(r.kind==='allow'?action==='SPAM':(r.body.action.addLabelIds||[]).concat(r.body.action.removeLabelIds||[]).includes(action))));}
+function renderList(){const records=filtered();$('list').replaceChildren();records.slice(0,model.visible).forEach(r=>{const row=el('article',undefined,'row'+(model.selected.has(r.id)?' selected':''));const pick=el('label',undefined,'pick');const check=document.createElement('input');check.type='checkbox';check.checked=model.selected.has(r.id);check.setAttribute('aria-label',summary(r)+' を選択');check.addEventListener('change',()=>{if(check.checked)model.selected.add(r.id);else model.selected.delete(r.id);renderList();});pick.append(check);const open=el('button',undefined,'open-row');const title=el('div',undefined,'summary');if(changed(r))title.append(el('span','変更','badge'));title.append(document.createTextNode(summary(r)));open.append(title,el('div',actionText(r),'actionline'));open.addEventListener('click',()=>{if(model.busy)return;if(r.kind==='allow'){model.selected.add(r.id);renderList();message('アドレスの削除は、下の「削除」から下書きに保存できます。');}else openEditor(r);});row.append(pick,open);$('list').append(row);});if(!records.length)$('list').append(el('p','一致するルールはありません。','empty'));$('more').hidden=records.length<=model.visible;$('count').textContent=records.length+'件 / '+(model.state?.rules||[]).filter(r=>r.kind===model.tab).length+'件';$('selection').hidden=!model.selected.size;$('selected-count').textContent=model.selected.size+'件選択';$('select-all').checked=records.length>0&&records.every(r=>model.selected.has(r.id));$('select-all').indeterminate=records.some(r=>model.selected.has(r.id))&&!$('select-all').checked;controls();}
+function render(){const s=model.state;$('exclusion-note').hidden=!s.legacyExclusionCount;$('legacy-note').hidden=!s.appliedOptimize;$('welcome').hidden=!!s.initialized;$('account').textContent=s.owner+' · '+s.version+' · UI '+INDEX_MODULE_VERSION_+(s.storageVersion?' · 保存改善版':'');$('allow-help').hidden=model.tab!=='allow';$('label-filter').hidden=model.tab==='allow';$('action-filter').hidden=model.tab==='allow';$('rule-total').textContent=(s.rules||[]).filter(r=>r.kind==='filter').length;$('allow-total').textContent=(s.rules||[]).filter(r=>r.kind==='allow').length;const value=$('label-filter').value;$('label-filter').replaceChildren(option('','すべてのラベル'));(s.labels||[]).filter(l=>l.type==='user'||l.id.startsWith('Label_')).forEach(l=>$('label-filter').append(option(l.id,l.name)));$('label-filter').value=value;$('dirty-count').textContent=s.dirty?'（未反映）':'';renderList();renderRun();renderDuplicates();}
+function appendDuplicateGroups(container,groups,idLabel){
+ groups.forEach(group=>{
+  const details=el('details',undefined,'diff');
+  details.append(el('summary',(group.exact?'条件・処理とも同じ':'条件は同じ・処理が異なる')+' · '+group.count+'件 · '+summary({kind:'filter',body:{criteria:group.criteria,action:{}}})));
+  let loaded=false;details.ontoggle=()=>{if(!details.open||loaded)return;loaded=true;
+   group.variants.forEach(variant=>{details.append(el('p',actionText({kind:'filter',body:variant.body})));variant.ids.forEach(id=>details.append(el('p',idLabel+': '+id,'help')));const raw=el('details');raw.append(el('summary','条件・処理の全内容'),el('pre',JSON.stringify(variant.body,null,2)));details.append(raw);});
+  };container.append(details);
+ });
+}
+function renderDuplicates(){
+ const groups=model.state.duplicateGroups||[];$('duplicates-panel').hidden=!groups.length;$('duplicates-list').replaceChildren();if(!groups.length)return;
+ $('duplicates-count').textContent='条件・処理とも同じ '+groups.filter(g=>g.exact).length+'組 / 条件は同じ・処理が異なる '+groups.filter(g=>!g.exact).length+'組';
+ $('duplicates-guide').textContent=running()?'反映中はGmail側で編集せず、反映の結果・復旧状態を先に確認してください。':model.state.dirty?'下書きがあります。先にバックアップを保存し、Gmail側で不要な設定を整理した後、「管理 → Gmail変更を確認」で下書きと比較してください。':'編集前に候補の条件・処理を確認し、Gmail側で不要な設定を削除したら「管理 → Gmail変更を確認」で再取得してください。処理が異なるものは両方必要な場合があります。';
+ appendDuplicateGroups($('duplicates-list'),groups,'Gmail ID');
+}
+function renderPreviewDuplicates(check){
+ const box=$('preview-duplicates');box.replaceChildren();box.hidden=!check||!check.desired.length&&!check.collisions.length;if(box.hidden)return;
+ box.append(el('h3','反映前の重複候補'),el('p','このまま追加するとGmailが重複として拒否する可能性があります。内容を確認し、必要なら反映せず下書きへ戻って整理してください。既存設定を自動削除・統合しません。'));
+ if(check.desired.length){box.append(el('h3','反映後に残る同条件の候補（アプリのルールID）'));appendDuplicateGroups(box,check.desired,'ルールID');}
+ check.collisions.forEach(entry=>{const d=el('details',undefined,'diff');d.append(el('summary','追加予定と同じ条件の既存設定 '+entry.existing.length+'件 · '+summary({kind:'filter',body:entry.body})),el('p','追加予定: '+actionText({kind:'filter',body:entry.body})),el('p','ルールID: '+entry.ruleIds.join(', '),'help'));
+  entry.existing.forEach(old=>{d.append(el('p',(old.scheduledDelete?'後で削除予定':'維持予定')+' · Gmail ID: '+old.id,'help'),el('p',actionText({kind:'filter',body:old.body})),el('pre',JSON.stringify(old.body,null,2)));});box.append(d);});
+}
+async function saveRules(rules){const s=await rpc('saveDraft',{revision:model.state.revision,rules,optimize:false});accept(s);message('下書きを保存しました。Gmailにはまだ反映していません。');}
+function uid(){return crypto.randomUUID?crypto.randomUUID():'rule-'+Date.now()+'-'+Math.random().toString(36).slice(2);}
+function openDialog(id){$(id).dataset.unsaved='';$(id).showModal();}
+function closeDialog(id){$(id).dataset.unsaved='';$(id).close();}
+function requestClose(id){if(model.busy)return;if($(id).dataset.unsaved==='yes'&&!confirm('入力中の内容はまだ保存されていません。閉じますか？'))return;closeDialog(id);}
+for(const id of ['editor','addresses','bulk-dialog','restore'])$(id).addEventListener('input',()=>{$(id).dataset.unsaved='yes';});
+document.querySelectorAll('dialog').forEach(dialog=>dialog.addEventListener('cancel',e=>{e.preventDefault();requestClose(dialog.id);}));
+conditions.forEach(([key,title])=>{const label=el('label',title,'field');label.htmlFor='c-'+key;const pair=el('div',undefined,'pair');const input=document.createElement('textarea');input.id='c-'+key;input.rows=2;input.autocapitalize='none';const mode=document.createElement('select');mode.id='mode-'+key;mode.setAttribute('aria-label',title+'の入力方法');[['raw',key==='query'||key==='negatedQuery'?'検索式':'そのまま'],['or','いずれか'],['and','すべて'],['phrase','フレーズ']].forEach(([v,t])=>mode.append(option(v,t)));pair.append(input,mode);$('condition-fields').append(label,pair,el('p','いずれか / すべて：1行に1項目。フレーズ：入力全体をひとまとまりとして検索。','help'));});
+actions.forEach(([id,text])=>{const label=el('label',undefined,'check');const input=document.createElement('input');input.type='checkbox';input.id='a-'+id;label.append(input,document.createTextNode(text));$('action-fields').append(label);const l=el('label',text,'field');l.htmlFor='b-'+id;const select=document.createElement('select');select.id='b-'+id;[['keep','変更しない'],['yes','有効にする'],['no','解除する']].forEach(([v,t])=>select.append(option(v,t)));$('bulk-fields').append(l,select);});
+function fillLabelSelect(id,bulk=false){$(id).replaceChildren(...(bulk?[option('keep','変更しない'),option('','ユーザーラベルを外す')]:[option('','指定なし')]));(model.state.labels||[]).filter(l=>l.type==='user'||l.id.startsWith('Label_')).forEach(l=>$(id).append(option(l.id,l.name)));}
+function editorStep(step){$('condition-step').hidden=step!==1;$('action-step').hidden=step!==2;$('editor-next').hidden=step!==1;$('editor-back').hidden=step!==2;$('editor-save').hidden=step!==2;$('editor').scrollTop=0;}
+function openEditor(rule){model.editing=rule?copy(rule):{id:uid(),kind:'filter',body:{criteria:{},action:{}}};const r=model.editing,c=r.body.criteria,a=r.body.action;model.scroll=window.scrollY;conditions.forEach(([k])=>{$('c-'+k).value=c[k]||'';$('mode-'+k).value='raw';});$('size').value=c.size??'';$('size-unit').value='1';$('size-comparison').value=c.sizeComparison||'larger';$('attachment').checked=!!c.hasAttachment;$('exclude-chats').checked=!!c.excludeChats;actions.forEach(([id,t,k,v])=>{$('a-'+id).checked=(a[k]||[]).includes(v);});fillLabelSelect('user-label');const label=(a.addLabelIds||[]).find(id=>id.startsWith('Label_'));if(label&&!Array.from($('user-label').options).some(o=>o.value===label))$('user-label').append(option(label,label+'（不明）'));$('user-label').value=label||'';$('importance').value=(a.addLabelIds||[]).includes('IMPORTANT')?'yes':(a.removeLabelIds||[]).includes('IMPORTANT')?'no':'';$('category').value=(a.addLabelIds||[]).find(id=>id.startsWith('CATEGORY_'))||'';$('forward').replaceChildren(option('','転送しない'));(model.state.forwards||[]).forEach(email=>$('forward').append(option(email,email)));if(a.forward&&!model.state.forwards.includes(a.forward))$('forward').append(option(a.forward,a.forward+'（確認不可・既存）'));$('forward').value=a.forward||'';$('forward-note').textContent=model.state.forwardError||'';$('raw').textContent=JSON.stringify(r,null,2);$('editor-title').textContent=rule?'ルールを編集':'新しいルール';$('editor-delete').hidden=!rule;localError('editor-error',null);editorStep(1);openDialog('editor');}
+function inputExpression(key){
+ const raw=$('c-'+key).value.trim(),mode=$('mode-'+key).value;
+ if(!raw||mode==='raw')return raw;
+ const prefix=['from','to','subject'].includes(key)?key+':':'';
+ function quote(s){if(/["\\]/.test(s))throw new Error('引用符やバックスラッシュを含む場合は「そのまま」または検索式で入力してください。');return prefix+'"'+s+'"';}
+ if(mode==='phrase')return quote(raw);
+ const terms=raw.split(/\r?\n/).map(s=>s.trim()).filter(Boolean).map(quote);
+ return mode==='or'?'('+terms.join(' OR ')+')':terms.join(' ');
+}
+function toggleAction(a,key,value,enabled){a[key]=(a[key]||[]).filter(x=>x!==value);if(enabled)a[key].push(value);if(!a[key].length)delete a[key];}
+function readEditor(){const r=copy(model.editing),c=r.body.criteria,a=r.body.action;const extra=[];conditions.forEach(([k])=>{const value=inputExpression(k);if(value&&['from','to','subject'].includes(k)&&$('mode-'+k).value!=='raw'){delete c[k];extra.push(value);}else if(value)c[k]=value;else delete c[k];});if(extra.length)c.query=[c.query,...extra].filter(Boolean).map(x=>'('+x+')').join(' ');for(const [id,key] of [['attachment','hasAttachment'],['exclude-chats','excludeChats']]){if($(id).checked)c[key]=true;else delete c[key];}if($('size').value!==''){c.size=Number($('size').value)*Number($('size-unit').value);c.sizeComparison=$('size-comparison').value;}else{delete c.size;delete c.sizeComparison;}actions.forEach(([id,t,k,v])=>toggleAction(a,k,v,$('a-'+id).checked));a.addLabelIds=(a.addLabelIds||[]).filter(id=>!id.startsWith('Label_')&&!id.startsWith('CATEGORY_')&&id!=='IMPORTANT');a.removeLabelIds=(a.removeLabelIds||[]).filter(id=>id!=='IMPORTANT');if($('user-label').value)a.addLabelIds.push($('user-label').value);if($('category').value)a.addLabelIds.push($('category').value);if($('importance').value==='yes')a.addLabelIds.push('IMPORTANT');if($('importance').value==='no')a.removeLabelIds.push('IMPORTANT');if($('forward').value)a.forward=$('forward').value;else delete a.forward;for(const k of ['addLabelIds','removeLabelIds'])if(!a[k]?.length)delete a[k];delete r.unwanted;return r;}
+async function deleteIds(ids){if(!ids.length||running())return;if(!confirm(ids.length+'件の削除を下書きに保存します。Gmailへの削除は「まとめて反映」まで行いません。'))return;await saveRules(model.state.rules.filter(r=>!ids.includes(r.id)));}
+function renderRun(){const s=model.state,run=s.run;$('run-panel').hidden=!run||run.status==='complete';$('run-compact').hidden=!running();$('recovery').replaceChildren();if(!run)return;
+ const total=run.operations.length,done=run.index,complete=run.status==='complete',percent=total?Math.floor(done/total*100):(complete?100:0);
+ const phase=complete?'反映完了':run.status==='uncertain'?'結果の確認待ち':run.status==='conflict'?'外部変更の確認待ち':model.applying?(done===total?'最終確認中':'反映中'):'再開待ち（保存済みの進捗）';
+ const status=done+' / '+total+'操作完了（'+percent+'%） · '+phase;
+ $('run-status').textContent=status;$('run-compact-text').textContent=status;
+ for(const id of ['run-progress','run-compact-progress']){$(id).max=total||1;$(id).value=total?done:(complete?1:0);$(id).setAttribute('aria-valuetext',status);}
+ const finished=run.operations.slice(0,done),count=(items,type)=>items.filter(o=>o.type===type).length;
+ $('run-counts').textContent='追加 '+count(finished,'create')+' / '+count(run.operations,'create')+'件 · 削除 '+count(finished,'delete')+' / '+count(run.operations,'delete')+'件';
+ const op=run.operations[done];
+ $('run-current').textContent=complete?'すべての操作と最終確認が完了しました。':!op?'全操作の結果と保存状態を最終確認します。':(run.inflight||run.status!=='running'?'確認対象':model.applying?'処理中':'次の処理')+': '+(op.type==='create'?'追加':'削除')+' · '+summary({kind:'filter',body:op.body});
+ $('run-actions').hidden=complete;$('run-error').hidden=!run.error;$('run-error').textContent=run.error||'';
+ if((run.replacements||[]).some(r=>run.index===r.deleteIndex&&run.inflight))$('recovery').append(el('p','旧設定の削除結果を確認中です。削除済みの可能性があります。新設定はまだ作成していません。','warn'));
+ const gap=(run.replacements||[]).find(r=>run.index>r.deleteIndex&&run.index<=r.createIndex);
+ if(gap)$('recovery').append(el('p','旧フィルタは削除済みで、新設定の作成完了をまだ確認できていません。再開・状態確認を行ってください。打ち切っても旧設定は自動復旧しません。','warn'));
+ const replacement=s.duplicateReplacement;
+ if(s.duplicateRecoveryReason)$('recovery').append(el('p','復旧候補を出せない理由: '+s.duplicateRecoveryReason,'warn'));
+ if(replacement){
+  $('recovery').append(el('p','対象のGmail ID: '+replacement.id+' / 作成先ルールID: '+(replacement.ruleIds||[]).join(', '),'help'));
+  if(replacement.requiresMapping)$('recovery').append(el('p','復元後の下書きに元IDの対応がありません。条件が完全一致する削除予定の旧設定1件を示しています。この旧設定を新設定へ置き換える対象として確認してください。','warn'));
+  $('recovery').append(el('p','同じ条件の旧設定があり、新設定の追加が拒否されました。次の1件は削除予定の対象です。旧設定を先に削除する順序に切り替えられますが、再作成まで設定がなくなり、作成失敗時も自動では戻りません。','warn'));
+  for(const [title,body] of [['先に削除する旧設定',replacement.before],['作成する新設定',replacement.after]]){
+   const d=el('details');d.open=true;d.append(el('summary',title),el('p',summary({kind:'filter',body})),el('p',actionText({kind:'filter',body})),el('pre',JSON.stringify(body,null,2)));$('recovery').append(d);
+  }
+  const button=el('button','この旧設定を先に削除する順序へ変更','danger');button.id='replace-existing';
+  button.onclick=()=>task(async()=>{if(!confirm((replacement.requiresMapping?'元IDの対応がないため、表示した旧設定を新設定の置き換え対象とすることも確認します。\n':'')+'表示された旧設定1件を先に削除し、新設定を作成する順序に変更します。再作成まで設定がなくなり、失敗時も自動では戻りません。この順序を承認しますか？'))return;accept(await rpc('resolveRecovery',{revision:model.state.revision,runId:run.id,resolution:'replace-existing',candidateId:replacement.id,confirmGap:true,confirmMapping:replacement.requiresMapping}));message('順序を保存しました。Gmailはまだ変更していません。「反映を続ける」で実行します。');});$('recovery').append(button);
+ }
+
+ if(!replacement&&run.inflight&&run.operations[run.index]?.type==='create'){const note=el('p','作成結果が不明です。Gmail側の処理が終了したことを確認してから選んでください。候補が同じ内容でも、自動では採用しません。','help');$('recovery').append(note);(run.candidates||[]).forEach(c=>{const b=el('button','このIDを作成結果として採用: '+c.id);b.addEventListener('click',()=>task(async()=>{if(!confirm('この候補が今回作成された設定であることを確認しましたか？'))return;accept(await rpc('resolveRecovery',{revision:model.state.revision,runId:run.id,resolution:'adopt',candidateId:c.id}));}));$('recovery').append(b);});const absent=el('button','処理終了・未作成を確認して再試行を許可');absent.addEventListener('click',()=>task(async()=>{if(!confirm('GASの実行履歴で処理終了と、Gmail側に新規作成がないことを確認しましたか？確認前の再試行は重複の原因になります。'))return;accept(await rpc('resolveRecovery',{revision:model.state.revision,runId:run.id,resolution:'absent'}));}));$('recovery').append(absent);}}
+async function applyLoop(){let n=0;model.applying=true;renderRun();$('run-panel').scrollIntoView({block:'start'});try{while(running()&&model.state.run.status==='running'&&!model.state.run.inflight){const at=performance.now();const reply=await rpc('continueApply',{revision:model.state.revision,runId:model.state.run.id,responseMode:'progress-v1'});showApplyTiming(reply,performance.now()-at);acceptApply(reply);message('反映中: '+model.state.run.index+' / '+model.state.run.operations.length+'操作');if(++n>2000)throw new Error('継続回数の上限です。状態を再読込してください。');}if(model.state.run?.status==='complete'){const ops=model.state.run.operations;message('反映しました（追加'+ops.filter(o=>o.type==='create').length+'件・削除'+ops.filter(o=>o.type==='delete').length+'件）');}else message(model.state.run?.error||'反映を停止しています。',true);}finally{model.applying=false;renderRun();}}
+$('tab-filters').onclick=()=>switchTab('filter');$('tab-allow').onclick=()=>switchTab('allow');function switchTab(tab){model.tab=tab;model.selected.clear();model.visible=50;$('tab-filters').setAttribute('aria-selected',tab==='filter');$('tab-allow').setAttribute('aria-selected',tab==='allow');$('label-filter').value='';$('action-filter').value='';render();}
+for(const id of ['search','label-filter','action-filter'])$(id).addEventListener(id==='search'?'input':'change',()=>{model.visible=50;renderList();});$('more').onclick=()=>{model.visible+=50;renderList();};$('select-all').onchange=()=>{filtered().forEach(r=>{$('select-all').checked?model.selected.add(r.id):model.selected.delete(r.id);});renderList();};$('clear-selection').onclick=()=>{model.selected.clear();renderList();};$('initialize').onclick=()=>task(async()=>{accept(await rpc('initializeWorkspace'));message('管理を開始しました。Gmailの設定は変更していません。');});$('menu').onclick=()=>openDialog('settings');document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>requestClose(b.dataset.close));$('add').onclick=()=>{if(model.tab==='allow'){localError('address-error',null);openDialog('addresses');}else openEditor();};$('editor-next').onclick=()=>editorStep(2);$('editor-back').onclick=()=>editorStep(1);
+$('editor-save').onclick=()=>task(async()=>{try{const rule=readEditor(),rules=copy(model.state.rules),index=rules.findIndex(r=>r.id===rule.id);if(index<0)rules.push(rule);else rules[index]=rule;await saveRules(rules);closeDialog('editor');window.scrollTo(0,model.scroll);}catch(e){localError('editor-error',e);}});
+$('editor-delete').onclick=()=>task(async()=>{await deleteIds([model.editing.id]);if(!model.state.rules.some(r=>r.id===model.editing.id))closeDialog('editor');});$('delete-selected').onclick=()=>task(()=>deleteIds([...model.selected]));
+$('address-save').onclick=()=>task(async()=>{try{const tokens=$('address-input').value.split(/[\s,;、，；]+/).filter(Boolean).map(s=>s.toLowerCase());if(!tokens.length)throw new Error('アドレスを入力してください。');const rules=copy(model.state.rules),seen=new Set(rules.filter(r=>r.kind==='allow').map(r=>r.email));let count=0;tokens.forEach(email=>{if(!seen.has(email)){rules.push({id:uid(),kind:'allow',email});seen.add(email);count++;}});await saveRules(rules);$('address-input').value='';localError('address-error',null);message(count+'件追加して下書きを保存しました。続けて登録できます。');closeDialog('addresses');}catch(e){localError('address-error',e);}});
+$('bulk').onclick=()=>{actions.forEach(([id])=>$('b-'+id).value='keep');fillLabelSelect('bulk-label',true);$('bulk-importance').value='keep';$('bulk-category').replaceChildren(option('keep','変更しない'),...Array.from($('category').options).map(o=>option(o.value,o.value?o.textContent:'指定を外す')));$('bulk-forward').replaceChildren(option('keep','変更しない'),option('','転送しない'),...(model.state.forwards||[]).map(email=>option(email,email)));$('bulk-count').textContent=model.selected.size+'件が対象です。';localError('bulk-error',null);openDialog('bulk-dialog');};$('bulk-save').onclick=()=>task(async()=>{try{const rules=copy(model.state.rules);rules.filter(r=>model.selected.has(r.id)&&r.kind==='filter').forEach(r=>{actions.forEach(([id,t,k,v])=>{const value=$('b-'+id).value;if(value!=='keep')toggleAction(r.body.action,k,v,value==='yes');});if($('bulk-label').value!=='keep'){r.body.action.addLabelIds=(r.body.action.addLabelIds||[]).filter(id=>!id.startsWith('Label_'));if($('bulk-label').value)r.body.action.addLabelIds.push($('bulk-label').value);if(!r.body.action.addLabelIds.length)delete r.body.action.addLabelIds;}
+const a=r.body.action,importance=$('bulk-importance').value,category=$('bulk-category').value,forward=$('bulk-forward').value;
+if(importance!=='keep'){toggleAction(a,'addLabelIds','IMPORTANT',importance==='yes');toggleAction(a,'removeLabelIds','IMPORTANT',importance==='no');}
+if(category!=='keep'){(a.addLabelIds||[]).filter(id=>id.startsWith('CATEGORY_')).forEach(id=>toggleAction(a,'addLabelIds',id,false));if(category)toggleAction(a,'addLabelIds',category,true);}
+if(forward!=='keep'){if(forward)a.forward=forward;else delete a.forward;}
+});await saveRules(rules);closeDialog('bulk-dialog');}catch(e){localError('bulk-error',e);}});
+$('review').onclick=()=>task(async()=>{accept(await rpc('previewApply',{revision:model.state.revision}));const p=model.state.preview;renderPreviewDuplicates(p.duplicateCheck);$('preview-count').textContent='追加 '+p.creates.length+'件 / 削除 '+p.deletes.length+'件 / 反映後 '+p.finalCount+'件（処理中最大 '+p.peakCount+'件）';$('preview-list').replaceChildren();for(const [entries,title] of [[p.creates,'追加'],[p.deletes,'削除']])entries.forEach(entry=>{const body=entry.body||{criteria:entry.criteria,action:entry.action};const d=el('details',undefined,'diff');d.append(el('summary',title+' · '+summary({kind:'filter',body})),el('p',actionText({kind:'filter',body})),el('pre',JSON.stringify(body,null,2)));$('preview-list').append(d);});if(!p.creates.length&&!p.deletes.length)$('preview-list').append(el('p','Gmail側の変更はありません。下書きの管理情報だけを確定します。'));$('approve').checked=false;openDialog('preview');});$('approve').onchange=controls;$('apply').onclick=()=>task(async()=>{accept(await rpc('startApply',{revision:model.state.revision,token:model.state.preview.token}));closeDialog('preview');await applyLoop();});$('continue').onclick=()=>task(async()=>{if(model.state.run.inflight||model.state.run.status==='conflict')accept(await rpc('inspectApplyStatus',{revision:model.state.revision,runId:model.state.run.id}));await applyLoop();});$('inspect').onclick=()=>task(async()=>{accept(await rpc('inspectApplyStatus',{revision:model.state.revision,runId:model.state.run.id}));});
+$('reload').onclick=()=>task(async()=>{accept(await rpc('getWorkspace'));closeDialog('settings');message('保存した状態を読み込みました。');});$('refresh').onclick=()=>task(async()=>{closeDialog('settings');openRestore('current');await readRestore();});$('discard').onclick=()=>task(async()=>{if(!confirm('保存した下書きの変更をすべて破棄しますか？Gmailは変更しません。'))return;accept(await rpc('discardDraft',{revision:model.state.revision}));closeDialog('settings');message('下書きを破棄しました。');});$('reset').onclick=()=>task(async()=>{if(!confirm('下書きを破棄し、Gmail側の現在の設定を採用しますか？下書きを残す場合はキャンセルし、「Gmail変更を確認」を使ってください。'))return;accept(await rpc('refreshWorkspace',{revision:model.state.revision,discard:true}));closeDialog('settings');message('Gmailの現在の設定を取り込みました。');});$('stop').onclick=()=>task(async()=>{if(!confirm('残りの反映と下書きを破棄し、現在のGmailを採用します。既に行った変更は戻りません。続けますか？'))return;accept(await rpc('stopApplyAndReload',{revision:model.state.revision}));closeDialog('settings');message('残りの反映を打ち切りました。Gmailの現在の状態を表示しています。');});
+// Restoration keeps the selected JSON only in this page, never in execution metadata.
+let restoreSession=null;
+function openRestore(source){
+ restoreSession={source,plan:null,json:null,revision:model.state.revision};
+ $('restore-title').textContent=source==='current'?'下書きを残してGmail変更を取り込む':'バックアップから編集を戻す';
+ $('restore-file-panel').hidden=source==='current';$('restore-file').value='';
+ $('restore-list').replaceChildren();$('restore-summary').textContent='';$('restore-warning').hidden=true;
+ $('restore-approve').checked=false;$('restore-approve-label').hidden=true;
+ $('restore-save').textContent=source==='current'?'選択した内容を下書きに保存':'復元した下書きを保存';
+ openDialog('restore');controls();
+}
+function restoreReady(){
+ return !!restoreSession?.plan&&$('restore-approve').checked&&Array.from(document.querySelectorAll('.restore-choice')).every(s=>s.value&&
+  (s.value!=='target'||s.closest('.restore-item').querySelector('.restore-target').value));
+}
+function describeRestoreRule(rule){
+ if(!rule)return '現在の対応ルールなし';
+ return summary(rule)+' / '+actionText(rule);
+}
+function restoreDetails(title,rule){
+ const d=el('details');d.append(el('summary',title));
+ if(rule){d.append(el('p',describeRestoreRule(rule)),el('pre',JSON.stringify(rule,null,2)));}
+ else d.append(el('p','なし'));
+ return d;
+}
+async function readRestore(){
+ const session=restoreSession;if(!session)return;
+ const previous=session.plan, choices=Array.from(document.querySelectorAll('.restore-item')).map(card=>({id:card.dataset.operation,action:card.querySelector('.restore-choice').value,targetId:card.querySelector('.restore-target').value}));
+ session.plan=null;$('restore-list').replaceChildren();$('restore-approve').checked=false;$('restore-approve-label').hidden=true;
+ if(session.source==='file'){
+  const file=$('restore-file').files[0];if(!file)throw new Error('バックアップJSONを選んでください。');
+  if(file.size>32000000)throw new Error('ファイルが大きすぎます。アプリから保存したJSONを選んでください。');
+  session.json=await file.text();if(session.json.length>8000000)throw new Error('バックアップは800万文字以内にしてください。');
+ }
+ session.revision=model.state.revision;
+ $('restore-summary').textContent='未反映の編集を比較しています…';
+ session.plan=await rpc('previewDraftRestore',{revision:session.revision,source:session.source,json:session.json});
+ renderRestore();
+ // Carry choices only when both the operation and any selected target are unchanged.
+ if(previous)choices.forEach(choice=>{
+  const before=previous.operations.find(o=>o.id===choice.id),after=session.plan.operations.find(o=>o.id===choice.id);
+  if(!before||!after||JSON.stringify(before)!==JSON.stringify(after))return;
+  if(choice.action==='target'&&JSON.stringify(previous.targets.find(r=>r.id===choice.targetId))!==JSON.stringify(session.plan.targets.find(r=>r.id===choice.targetId)))return;
+  const card=Array.from(document.querySelectorAll('.restore-item')).find(c=>c.dataset.operation===choice.id);if(!card)return;
+  const select=card.querySelector('.restore-choice');select.value=choice.action;select.onchange();
+  if(choice.action==='target'){
+   const search=card.querySelector('.restore-target-search');search.value=choice.targetId;search.oninput();
+   const target=card.querySelector('.restore-target');target.value=choice.targetId;target.onchange();
+  }
+ });
+ controls();
+}
+function renderRestore(){
+ const p=restoreSession.plan,ops=p.operations;
+ $('restore-summary').textContent='追加 '+ops.filter(o=>o.type==='add').length+'件 / 更新 '+ops.filter(o=>o.type==='update').length+'件 / 削除 '+ops.filter(o=>o.type==='delete').length+'件 · 要確認 '+ops.filter(o=>o.conflict).length+'件 · 既に一致 '+p.already+'件 · 復元処理 '+p.version;
+ $('restore-warning').hidden=!p.partialRun;
+ $('restore-warning').textContent='このバックアップは反映途中の記録を含みます。実行を再開せず、下書きの差分だけを比較します。既に反映されたものを重ねて追加しないよう確認してください。';
+ $('restore-list').replaceChildren();
+ ops.forEach(op=>{
+  const card=el('section',undefined,'panel restore-item');card.dataset.operation=op.id;
+  card.append(el('h3',({add:'追加',update:'更新',delete:'削除'})[op.type]+' · '+summary(op.desired||op.before)));
+  if(op.reason)card.append(el('p',op.reason,'warn'));
+  if(op.problem)card.append(el('p','この変更は復元できません。この項目は現在のままにし、必要なら通常の編集で修正してください。理由: '+op.problem,'warn'));
+  card.append(restoreDetails('編集前',op.before),restoreDetails('戻したい編集内容',op.desired),restoreDetails('現在の内容',op.current));
+  if(op.duplicates.length){const d=el('details');d.append(el('summary','同じ内容の現在のルール（'+op.duplicates.length+'件）'));op.duplicates.forEach(id=>d.append(restoreDetails('ID: '+id,p.targets.find(r=>r.id===id))));card.append(d);}
+  const label=el('label','この変更の扱い','field'),choice=document.createElement('select');choice.className='restore-choice';label.append(choice);
+  if(op.conflict)choice.append(option('','選択してください'));
+  choice.append(option('keep','現在のままにする（この変更は戻さない）'));
+  if(!op.problem){
+   if(op.desired||op.current)choice.append(option('backup',op.current?(op.type==='delete'?'現在のこのルールを削除予定にする':'戻したい編集内容を採用する'):(op.duplicates.length?'別のルールとして追加する':'新しいルールとして追加する')));
+   if(!op.current&&op.before)choice.append(option('target',op.type==='delete'?'削除する現在のルールを選ぶ':'置き換える現在のルールを選ぶ'));
+  }
+  choice.value=op.conflict?'':'backup';
+  card.append(label);
+  const target=document.createElement('select');target.className='restore-target';target.setAttribute('aria-label','対応する現在のルール');target.hidden=true;
+  const targetSearch=document.createElement('input');targetSearch.type='search';targetSearch.className='restore-target-search';targetSearch.placeholder='送信元・件名・IDで復元先を検索';targetSearch.setAttribute('aria-label','復元先を検索');targetSearch.hidden=true;
+  const targetCount=el('p','','help');targetCount.hidden=true;
+  const targetDetails=el('div');targetDetails.className='restore-target-details';
+  function fillTargets(){
+   const selected=target.value,q=targetSearch.value.trim().toLowerCase();
+   const found=p.targets.filter(r=>r.kind===(op.before||op.desired).kind&&(!q||(r.id+' '+describeRestoreRule(r)).toLowerCase().includes(q)));
+   const shown=found.slice(0,100);if(selected&&!shown.some(r=>r.id===selected)){const chosen=p.targets.find(r=>r.id===selected);if(chosen)shown.unshift(chosen);}
+   target.replaceChildren(option('','対象を選んでください'));shown.forEach(r=>target.append(option(r.id,describeRestoreRule(r).slice(0,160)+' · ID:'+r.id.slice(-8))));
+   target.value=selected;targetCount.textContent=found.length+'件一致（最大100件表示）。候補は自動選択しません。';
+  }
+  targetSearch.oninput=fillTargets;
+  choice.onchange=()=>{const hidden=choice.value!=='target';target.hidden=hidden;targetSearch.hidden=hidden;targetCount.hidden=hidden;targetDetails.hidden=hidden;if(!hidden)fillTargets();controls();};
+  target.onchange=()=>{targetDetails.replaceChildren();if(target.value)targetDetails.append(restoreDetails('選んだ対象の全内容（このルールを変更します）',p.targets.find(r=>r.id===target.value)));controls();};
+  card.append(targetSearch,targetCount,target,targetDetails);$('restore-list').append(card);
+ });
+ if(!ops.length)$('restore-list').append(el('p',restoreSession.source==='current'?'戻す編集はありません。現在のGmail設定を採用します。':'戻す未反映の編集はありません。現在の下書きは維持します。'));
+ $('restore-approve-label').hidden=false;controls();
+}
+$('restore-open').onclick=()=>{closeDialog('settings');openRestore('file');};
+$('restore-read').onclick=()=>task(readRestore);
+$('restore-file').onchange=()=>{if(restoreSession)restoreSession.plan=null;$('restore-list').replaceChildren();$('restore-summary').textContent='「内容を読み込んで比較」を押してください。';$('restore-approve').checked=false;controls();};
+$('restore-approve').onchange=controls;
+$('restore-save').onclick=()=>task(async()=>{
+ if(!restoreReady())throw new Error('すべての競合を選択し、確認にチェックしてください。');
+ const session=restoreSession,p=session.plan;
+ const resolutions=Array.from(document.querySelectorAll('.restore-item')).map(card=>({id:card.dataset.operation,action:card.querySelector('.restore-choice').value,targetId:card.querySelector('.restore-target').value}));
+ accept(await rpc('commitDraftRestore',{revision:session.revision,source:session.source,json:session.json,fingerprint:p.fingerprint,planDigest:p.digest,planChecks:p.checks,resolutions}));
+ closeDialog('restore');restoreSession=null;
+ message('編集内容を下書きに保存しました。Gmailにはまだ反映していません。「変更を確認」で内容を確認してください。');
+});
+$('download').onclick=()=>{const blob=new Blob([JSON.stringify(model.state,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=el('a');a.href=url;a.download='gmail-filters-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);};$('density').onchange=()=>{document.body.className=$('density').value;try{localStorage.setItem('density',$('density').value);}catch(e){}};try{$('density').value=localStorage.getItem('density')||'normal';document.body.className=$('density').value;}catch(e){}
+task(async()=>{accept(await rpc('getWorkspace'));message(model.state.initialized?'保存した状態を表示しました。編集内容は下書きに保存されます。':'管理を開始してください。');});
+
+async function loadModuleVersions() {
+ const list=document.getElementById('module-list'),button=document.getElementById('module-refresh');
+ document.getElementById('module-browser').textContent='現在開いている画面: Index.html '+INDEX_MODULE_VERSION_;
+ button.disabled=true;list.textContent='確認中…';
+ try {
+  const info=await rpc('getModuleVersions');
+  if(!info?.actual||!info?.expected)throw new Error('バージョン情報がありません');
+  list.replaceChildren();
+  for(const name of ['Code.gs','Rules.gs','Manager.gs','Restore.gs','Index.html','Import.html']) {
+   const actual=info.actual[name],expected=info.expected[name],row=document.createElement('p');
+   row.textContent=name+': '+(actual||'未対応・確認できません')+' ／ 期待値 '+(expected||'不明');
+   if(!actual||actual!==expected) {row.className='warn';row.append(document.createTextNode('（更新内容を確認してください）'));}
+   list.append(row);
+  }
+  if(info.actual['Index.html']!==INDEX_MODULE_VERSION_) {
+   const warning=document.createElement('p');warning.className='warn';warning.textContent='開いている画面とサーバーの版が異なります。公開URLを開き直してください。';list.prepend(warning);
+  }
+ } catch(error) {list.textContent='バージョンを確認できません。Code.gsの更新・再デプロイを確認してください。通常の操作は続けられます。';}
+ finally {button.disabled=false;}
+}
+document.getElementById('module-refresh').addEventListener('click',loadModuleVersions);
+loadModuleVersions();
+</script></body></html>

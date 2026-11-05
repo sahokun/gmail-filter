@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    :root { color-scheme: light; --blue: #2456b8; --ink: #192b43; --muted: #53647b; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f3f6fa; color: var(--ink); font: 16px/1.6 system-ui, -apple-system, sans-serif; }
+    main { max-width: 760px; padding: 24px 16px 60px; margin: auto; }
+    h1 { margin: 0 0 8px; font-size: 26px; } h2 { margin: 0 0 10px; font-size: 19px; }
+    p { margin: 8px 0; overflow-wrap: anywhere; }
+    .muted { color: var(--muted); font-size: 14px; }
+    .panel, .filter { background: white; border: 1px solid #d9e2ef; border-radius: 14px; padding: 18px; margin: 16px 0; }
+    button, input, select { font: inherit; min-height: 48px; border-radius: 8px; max-width: 100%; }
+    button { padding: 10px 16px; background: var(--blue); color: white; border: 1px solid var(--blue); cursor: pointer; }
+    button.secondary { background: white; color: var(--blue); }
+    button:disabled { opacity: .5; cursor: wait; }
+    button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 3px solid #b17600; outline-offset: 3px; }
+    .buttons { display: flex; gap: 10px; flex-wrap: wrap; } .buttons button { flex: 1 1 220px; }
+    input, select { display: block; width: 100%; padding: 10px; border: 1px solid #8c9aaf; background: white; color: var(--ink); }
+    label { display: block; margin: 14px 0 6px; font-weight: 600; }
+    #status { white-space: pre-wrap; } .error { color: #a21c2c; }
+    .filter h2 { font-size: 16px; color: var(--muted); }
+    .conditions, .actions { white-space: pre-wrap; overflow-wrap: anywhere; margin: 10px 0; }
+    .actions { padding: 10px 12px; border-left: 3px solid #4070c5; background: #f3f7ff; }
+    .conditions { display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+    summary { padding: 10px 0; cursor: pointer; min-height: 44px; }
+    pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.6 ui-monospace, monospace; background: #f4f6f8; padding: 12px; border-radius: 8px; }
+    .empty { text-align: center; padding: 30px 15px; color: var(--muted); }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body><main>
+  <header><h1>Gmailフィルタ管理</h1><p class="muted" id="account">接続を確認しています…</p></header>
+  <details id="module-versions"><summary>モジュールのバージョン</summary><p id="module-browser" class="help"></p><div id="module-list">確認中…</div><button id="module-refresh" type="button">バージョンを再確認</button></details>
+  <section class="panel" aria-labelledby="import-heading">
+    <h2 id="import-heading">既存フィルタを取り込む</h2>
+    <p>Gmailの条件と処理をスプレッドシートに保存します。この版ではGmailの設定は変更しません。</p>
+    <div class="buttons">
+      <button type="button" id="import" disabled>Gmailから取り込む</button>
+      <button type="button" id="reload" class="secondary">保存済み一覧を再読込</button>
+    </div>
+    <p role="status" aria-live="polite" id="status">準備中…</p>
+    <p class="muted" id="warnings"></p>
+  </section>
+  <section class="panel" aria-labelledby="list-heading">
+    <h2 id="list-heading">保存したフィルタ</h2>
+    <label for="snapshots">取り込み履歴</label>
+    <select id="snapshots" disabled><option value="">まだ取り込みがありません</option></select>
+    <p id="snapshot-note" class="muted">一覧は取り込み時点の内容です。</p>
+    <label for="search">アドレス・キーワード・ラベル名で検索</label>
+    <input id="search" type="search" placeholder="例：example.com" autocomplete="off" disabled>
+    <p id="count" class="muted" aria-live="polite"></p>
+  </section>
+  <div id="filters"><p class="empty">読み込み中…</p></div>
+  <button id="more" type="button" class="secondary" hidden>さらに表示</button>
+  <p class="muted">取り込み・閲覧版。アドレス登録とフィルタ編集は次の段階で追加します。</p>
+</main>
+<script>
+  'use strict';
+const IMPORT_MODULE_VERSION_ = '1.1';
+  var model = { snapshots: [], filters: [], visible: 30, ready: false, busy: false, sequence: 0 };
+  var el = function (id) { return document.getElementById(id); };
+  function node(tag, text, className) {
+    var result = document.createElement(tag);
+    if (text !== undefined) result.textContent = text;
+    if (className) result.className = className;
+    return result;
+  }
+  function status(message, error) { el('status').textContent = message; el('status').classList.toggle('error', !!error); }
+  function busy(value) {
+    model.busy = value;
+    el('import').disabled = value || !model.ready;
+    el('reload').disabled = value;
+    el('snapshots').disabled = value || !model.snapshots.length;
+  }
+  function rpc(method, argument) {
+    return new Promise(function (resolve, reject) {
+      var finished = false;
+      var timer = setTimeout(function () {
+        finished = true;
+        reject(new Error('応答の確認がタイムアウトしました。取り込みは続いている可能性があります。「保存済み一覧を再読込」で確認してください。'));
+      }, 90000);
+      function settle(callback, value) {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        callback(value);
+      }
+      try {
+        var runner = google.script.run.withSuccessHandler(function (r) { settle(resolve, r); })
+          .withFailureHandler(function (e) { settle(reject, new Error(e && e.message || '接続に失敗しました。')); });
+        if (argument === undefined) runner[method](); else runner[method](argument);
+      } catch (error) { settle(reject, new Error('GASの公開URLから開いてください。')); }
+    });
+  }
+  function dateText(value) { return new Date(value).toLocaleString('ja-JP'); }
+  function fillSnapshots(selected) {
+    el('snapshots').replaceChildren();
+    if (!model.snapshots.length) el('snapshots').appendChild(node('option', 'まだ取り込みがありません'));
+    model.snapshots.forEach(function (s) {
+      var option = node('option', dateText(s.completedAt) + ' ・ ' + s.count + '件');
+      option.value = String(s.sheetId);
+      el('snapshots').appendChild(option);
+    });
+    if (selected !== undefined) el('snapshots').value = String(selected);
+  }
+  function validateInfo(info) {
+    if (!info || !Number.isInteger(info.sheetId) || typeof info.completedAt !== 'string' ||
+        !Number.isFinite(Date.parse(info.completedAt)) || !Number.isInteger(info.count) || info.count < 0 || info.count > 1000) {
+      throw new Error('取り込み履歴の応答が不正です。');
+    }
+  }
+  function showSnapshot(result) {
+    if (!result || !Array.isArray(result.filters)) throw new Error('一覧の応答が不正です。');
+    validateInfo(result.info);
+    if (result.filters.length !== result.info.count || result.filters.some(function (f) {
+      return !f || typeof f.id !== 'string' || typeof f.criteria !== 'string' || typeof f.actions !== 'string' || !f.raw;
+    })) throw new Error('フィルタの応答が不正です。');
+    model.filters = result.filters;
+    model.visible = 30;
+    el('search').disabled = false;
+    el('snapshot-note').textContent = dateText(result.info.completedAt) + ' に保存。Gmailの現在の設定とは異なる場合があります。';
+    render();
+  }
+  function clearList(message) {
+    model.filters = [];
+    el('search').disabled = true;
+    el('count').textContent = '';
+    el('more').hidden = true;
+    el('filters').replaceChildren(node('p', message, 'empty'));
+  }
+  function render() {
+    var query = el('search').value.trim().toLocaleLowerCase();
+    var filtered = model.filters.filter(function (f) {
+      return (f.id + '\n' + f.criteria + '\n' + f.actions + '\n' + JSON.stringify(f.raw)).toLocaleLowerCase().includes(query);
+    });
+    el('count').textContent = filtered.length + '件 / 保存した全' + model.filters.length + '件';
+    el('filters').replaceChildren();
+    filtered.slice(0, model.visible).forEach(function (f, index) {
+      var card = node('article', undefined, 'filter');
+      card.appendChild(node('h2', 'フィルタ ' + (index + 1)));
+      card.appendChild(node('p', f.criteria, 'conditions'));
+      card.appendChild(node('p', f.actions, 'actions'));
+      var details = node('details');
+      details.appendChild(node('summary', '条件の全文・詳細を表示'));
+      details.appendChild(node('p', f.criteria, 'actions'));
+      details.appendChild(node('p', 'ID: ' + f.id, 'muted'));
+      var rawDetails = node('details');
+      rawDetails.appendChild(node('summary', '元の設定データを表示'));
+      rawDetails.appendChild(node('pre', JSON.stringify(f.raw, null, 2)));
+      details.appendChild(rawDetails);
+      card.appendChild(details);
+      el('filters').appendChild(card);
+    });
+    if (!filtered.length) el('filters').appendChild(node('p', query ? '一致するフィルタはありません。' : 'フィルタは0件です。', 'empty'));
+    el('more').hidden = filtered.length <= model.visible;
+  }
+  async function loadSelected() {
+    if (model.busy) return;
+    var seq = ++model.sequence;
+    busy(true);
+    clearList('保存した内容を読み込んでいます…');
+    status('保存した内容を読み込んでいます…');
+    try {
+      var result = await rpc('loadSnapshot', Number(el('snapshots').value));
+      if (seq !== model.sequence) return;
+      showSnapshot(result);
+      status('保存した内容を表示しました。');
+    } catch (error) { if (seq === model.sequence) { clearList('読み込めませんでした。別の取り込み履歴を選ぶこともできます。'); status(error.message, true); } }
+    finally { if (seq === model.sequence) busy(false); }
+  }
+  async function refresh() {
+    if (model.busy) return;
+    var seq = ++model.sequence;
+    busy(true);
+    status('保存済み一覧を確認しています…');
+    clearList('読み込み中…');
+    try {
+      var state = await rpc('getAppState');
+      if (seq !== model.sequence) return;
+      if (!state || !Array.isArray(state.snapshots) || typeof state.owner !== 'string' || typeof state.version !== 'string') throw new Error('接続の応答が不正です。');
+      state.snapshots.forEach(validateInfo);
+      model.ready = true;
+      model.snapshots = state.snapshots;
+      el('account').textContent = state.owner + ' ・ ' + state.version;
+      el('warnings').textContent = (state.incomplete ? '未完了の取り込みが' + state.incomplete + '件あります。 ' : '') +
+        (state.invalid ? '形式を確認できない取り込みシートが' + state.invalid + '件あります。' : '');
+      fillSnapshots();
+      if (state.snapshots.length) {
+        var result = await rpc('loadSnapshot', state.snapshots[0].sheetId);
+        if (seq !== model.sequence) return;
+        showSnapshot(result);
+        status('保存した内容を表示しました。');
+      } else {
+        clearList('「Gmailから取り込む」を押すと、ここに一覧が表示されます。');
+        status('準備できました。');
+      }
+    } catch (error) { if (seq === model.sequence) { clearList('読み込めませんでした。履歴を選び直すか再読込してください。'); status(error.message, true); } }
+    finally { if (seq === model.sequence) busy(false); }
+  }
+  async function importNow() {
+    if (model.busy || !model.ready) return;
+    var seq = ++model.sequence;
+    busy(true);
+    status('Gmailから取得して保存しています…');
+    try {
+      var result = await rpc('importFilters');
+      if (seq !== model.sequence) return;
+      showSnapshot(result);
+      model.snapshots.unshift(result.info);
+      fillSnapshots(result.info.sheetId);
+      status(result.info.count + '件を取り込みました。Gmailの設定は変更していません。');
+    } catch (error) { if (seq === model.sequence) status(error.message, true); }
+    finally { if (seq === model.sequence) busy(false); }
+  }
+  el('import').addEventListener('click', importNow);
+  el('reload').addEventListener('click', refresh);
+  el('snapshots').addEventListener('change', loadSelected);
+  el('search').addEventListener('input', function () { model.visible = 30; render(); });
+  el('more').addEventListener('click', function () { model.visible += 30; render(); });
+  refresh();
+
+async function loadModuleVersions() {
+ const list=document.getElementById('module-list'),button=document.getElementById('module-refresh');
+ document.getElementById('module-browser').textContent='現在開いている画面: Import.html '+IMPORT_MODULE_VERSION_;
+ button.disabled=true;list.textContent='確認中…';
+ try {
+  const info=await rpc('getModuleVersions');
+  if(!info?.actual||!info?.expected)throw new Error('バージョン情報がありません');
+  list.replaceChildren();
+  for(const name of ['Code.gs','Rules.gs','Manager.gs','Restore.gs','Index.html','Import.html']) {
+   const actual=info.actual[name],expected=info.expected[name],row=document.createElement('p');
+   row.textContent=name+': '+(actual||'未対応・確認できません')+' ／ 期待値 '+(expected||'不明');
+   if(!actual||actual!==expected) {row.className='warn';row.append(document.createTextNode('（更新内容を確認してください）'));}
+   list.append(row);
+  }
+  if(info.actual['Import.html']!==IMPORT_MODULE_VERSION_) {
+   const warning=document.createElement('p');warning.className='warn';warning.textContent='開いている画面とサーバーの版が異なります。公開URLを開き直してください。';list.prepend(warning);
+  }
+ } catch(error) {list.textContent='バージョンを確認できません。Code.gsの更新・再デプロイを確認してください。通常の操作は続けられます。';}
+ finally {button.disabled=false;}
+}
+document.getElementById('module-refresh').addEventListener('click',loadModuleVersions);
+loadModuleVersions();
+</script>
+</body></html>
