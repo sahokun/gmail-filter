@@ -2,7 +2,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {fixture}=require('./fixture.cjs');
 const plain=x=>JSON.parse(JSON.stringify(x));
-const expected={'Code.gs':'1.0.0','Rules.gs':'1.0.0','Manager.gs':'1.0.0','Restore.gs':'1.0.0','Index.html':'4.9','Import.html':'1.1'};
+const expected={'Code.gs':'1.1.3','Rules.gs':'1.0.0','Manager.gs':'1.1.2','Restore.gs':'1.0.0','Index.html':'4.12','Import.html':'1.1'};
 function prepared(count=1){
  const f=fixture({filters:Array.from({length:count},(_,i)=>({id:'old-'+i,criteria:{from:'user'+i+'@example.com'},action:{addLabelIds:['STARRED']}}))});
  let s=f.context.initializeWorkspace();s.rules[0].body.criteria.subject='changed';

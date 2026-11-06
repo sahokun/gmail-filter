@@ -1,0 +1,30 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const vm=require('node:vm');
+const {fixture}=require('./fixture.cjs');
+test('temporary conflict diagnostic reports live differences without writes or Gmail mutations',()=>{
+ const body={criteria:{from:'sample@example.com'},action:{addLabelIds:['STARRED','IMPORTANT']}};
+ const filters=['same','changed','missing'].map(id=>({id,...structuredClone(body)}));
+ const f=fixture({filters});f.context.initializeWorkspace();
+ const state=f.context.readWorkspace_();
+ state.run={status:'conflict',inflight:null,index:1,expected:structuredClone(filters)};
+ f.context.writeWorkspace_(state);
+ f.remote[0].action.addLabelIds.reverse(); // Label order is not a conflict.
+ f.remote[1].criteria.subject='different';f.remote.pop();
+ f.remote.push({id:'unexpected',...structuredClone(body)});
+ const logs=[];f.context.console={log:s=>logs.push(s)};
+ vm.runInContext(fs.readFileSync('docs/ApplyConflictDiagnostic.gs','utf8'),f.context);
+ const before=JSON.stringify(f.context.readWorkspace_()),offset=f.calls.length;
+ const report=f.context.diagnoseApplyConflict();
+ assert.equal(report.matches,false);assert.equal(report.expectedCount,3);assert.equal(report.actualCount,3);
+ assert.deepEqual(Array.from(report.differences,d=>[d.kind,d.id]),[['changed','changed'],['missing','missing'],['unexpected','unexpected']]);
+ assert.equal(f.calls.slice(offset).filter(x=>x==='filters.list').length,1);
+ assert.equal(f.calls.slice(offset).some(x=>['filters.create','filters.remove','sheet.setValues','props.set:MANAGER_HEAD','sheet.flush'].includes(x)),false);
+ assert.equal(JSON.stringify(f.context.readWorkspace_()),before);
+ assert.deepEqual(JSON.parse(logs.map(s=>s.replace(/^APPLY-DIAG \d+\/\d+ /,'')).join('')),JSON.parse(JSON.stringify(report)));
+ f.remote.splice(0,f.remote.length,...structuredClone(filters));
+ assert.equal(f.context.diagnoseApplyConflict().matches,true);
+ state.run.inflight={index:1};f.context.writeWorkspace_(state);
+ assert.throws(()=>f.context.diagnoseApplyConflict(),/停止中/);
+});

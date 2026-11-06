@@ -1,0 +1,99 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {fixture}=require('./fixture.cjs');
+const plain=x=>JSON.parse(JSON.stringify(x));
+function prepared(kind='create',count=5){
+ const body=i=>({criteria:{from:'batch'+i+'@example.com'},action:{addLabelIds:['STARRED']}});
+ const f=fixture({filters:kind==='delete'?Array.from({length:count},(_,i)=>({id:'old-'+i,...body(i)})):[]});
+ let s=f.context.initializeWorkspace();
+ s=f.context.saveDraft({revision:s.revision,rules:kind==='delete'?[]:Array.from({length:count},(_,i)=>({id:'new-'+i,kind:'filter',body:body(i)}))});
+ s=f.context.previewApply({revision:s.revision});s=f.context.startApply({revision:s.revision,token:s.preview.token});
+ return {f,s};
+}
+function step(f,s,mode='batch-v1'){return f.context.continueApply({revision:s.revision,runId:s.run?.id||s.runId,responseMode:mode});}
+const mutations=f=>f.calls.filter(x=>['filters.create','filters.remove'].includes(x));
+for(const kind of ['create','delete'])test('batch '+kind+': at most three, one read, fresh Gmail comparison and two barriers each',()=>{
+ const {f,s}=prepared(kind);const offset=f.calls.length;
+ const r=step(f,s);assert.equal(r.responseType,'apply-batch-v1');assert.equal(r.baseIndex,0);assert.equal(r.completedOperations,3);assert.equal(r.index,3);assert.equal(r.revision,s.revision+6);
+ assert.equal(r.applyTiming.gmailCheckCount,3);assert.equal(r.applyTiming.completedOperations,3);assert.equal(r.applyTiming.baseIndex,0);
+ const calls=f.calls.slice(offset);for(const call of ['book','book.getSheets'])assert.equal(calls.filter(x=>x===call).length,1);
+ const tracked=['props.get:MANAGER_HEAD','props.set:MANAGER_HEAD','sheet.setValues','sheet.getValues','sheet.flush','filters.list','filters.create','filters.remove'];
+ const barrier=['sheet.setValues','sheet.flush','sheet.getValues','props.set:MANAGER_HEAD','props.get:MANAGER_HEAD'];
+ assert.deepEqual(calls.filter(x=>tracked.includes(x)),['props.get:MANAGER_HEAD','sheet.getValues',...Array.from({length:3},()=>['filters.list',...barrier,kind==='create'?'filters.create':'filters.remove',...barrier]).flat()]);
+ assert.equal(f.context.getWorkspace().run.index,3);
+ assert.throws(()=>step(f,s),/更新/);
+ assert.throws(()=>step(f,{revision:r.revision,runId:'wrong'}),/見つかりません/);
+ const tail=step(f,r);assert.equal(tail.completedOperations,2);assert.equal(tail.status,'running');
+ const before=mutations(f).length,done=step(f,tail);
+ assert.equal(done.run.status,'complete');assert.equal(done.responseType,undefined);assert.equal(done.applyTiming.gmailCheckCount,1);assert.equal(done.applyTiming.phase,'final');assert.equal(done.applyTiming.completedOperations,0);assert.equal(mutations(f).length,before);
+});
+test('legacy full, progress-v1 and unknown modes still perform exactly one operation',()=>{
+ for(const mode of [undefined,'progress-v1','unknown']){
+  const {f,s}=prepared();const r=step(f,s,mode===undefined?null:mode);
+  assert.equal(mutations(f).length,1);assert.equal(r.run?.index||r.index,1);
+  assert.equal(r.responseType,mode==='progress-v1'?'apply-progress-v1':undefined);
+ }
+});
+test('batch persisted state matches three single-operation calls',()=>{
+ const a=prepared(),b=prepared();step(a.f,a.s);let state=b.s;for(let i=0;i<3;i++)state=step(b.f,state,'progress-v1');
+ const clean=s=>{const x=plain(s);delete x.updatedAt;delete x.preview.createdAt;return x;};
+ assert.deepEqual(clean(a.f.context.readWorkspace_()),clean(b.f.context.readWorkspace_()));
+});
+test('soft budget prevents additional starts but always persists the first result',()=>{
+ for(const slowRead of [false,true]){
+  const {f,s}=prepared();let now=0;f.context.Date=class extends Date { static now(){return now;} };
+  if(slowRead){const read=f.context.readWorkspace_;f.context.readWorkspace_=io=>{now=20000;return read(io);};}
+  f.state.afterCreate=()=>{now=30000;};const offset=f.calls.length,r=step(f,s);
+  assert.equal(r.completedOperations,1);assert.equal(r.applyTiming.totalMs,30000);
+  assert.equal(f.calls.slice(offset).filter(x=>x==='filters.list').length,1);
+  assert.equal(f.context.readWorkspace_().run.inflight,null);assert.equal(f.context.readWorkspace_().run.index,1);
+ }
+});
+test('slow second comparison completes its admitted operation without a third comparison',()=>{
+ const {f,s}=prepared();let now=0,lists=0;f.context.Date=class extends Date { static now(){return now;} };
+ f.state.afterCreate=()=>{now=Math.max(now,14000);};const list=f.context.Gmail.Users.Settings.Filters.list;
+ f.context.Gmail.Users.Settings.Filters.list=id=>{if(++lists===2)now=16000;return list(id);};
+ const r=step(f,s);assert.equal(r.completedOperations,2);assert.equal(lists,2);assert.equal(mutations(f).length,2);assert.equal(r.revision,s.revision+4);
+ assert.equal(r.applyTiming.gmailCheckCount,2);
+ const saved=f.context.readWorkspace_();assert.equal(saved.run.index,2);assert.equal(saved.run.inflight,null);
+});
+test('external change after the first operation stops the same batch before the second',()=>{
+ const {f,s}=prepared();f.state.afterCreate=()=>f.remote.push({id:'external',criteria:{from:'external@example.com'},action:{addLabelIds:['STARRED']}});
+ const r=step(f,s);assert.equal(r.responseType,undefined);assert.equal(r.run.status,'conflict');assert.equal(r.run.index,1);assert.equal(r.applyTiming.completedOperations,1);assert.equal(r.applyTiming.phase,'stopped');assert.equal(mutations(f).length,1);
+});
+test('second intent failures at every durability barrier preserve the first result and prevent the second mutation',()=>{
+ for(const failure of ['journalWrite','journalCommit','journalReadback','flush','pointer','pointerAck']){
+  const {f,s}=prepared(),write=f.context.writeWorkspace_;
+  f.context.writeWorkspace_=(state,io)=>{if(state.run?.index===1&&state.run.inflight)f.state.fail=failure;return write(state,io);};
+  assert.throws(()=>step(f,s));assert.equal(mutations(f).length,1);f.state.fail=null;
+  const loaded=f.context.readWorkspace_();assert.equal(loaded.run.index,1);assert.equal(f.remote.length,1);
+ }
+});
+test('second result-save failure leaves durable second intent and does not start a third operation',()=>{
+ const {f,s}=prepared(),write=f.context.writeWorkspace_;
+ f.context.writeWorkspace_=(state,io)=>{if(state.run?.index===2&&!state.run.inflight)f.state.fail='journalWrite';return write(state,io);};
+ assert.throws(()=>step(f,s));assert.equal(mutations(f).length,2);f.state.fail=null;f.context.writeWorkspace_=write;
+ const loaded=f.context.getWorkspace();assert.equal(loaded.run.index,1);assert.ok(loaded.run.inflight);
+ const recovered=step(f,loaded);assert.equal(recovered.run.status,'uncertain');assert.equal(recovered.applyTiming.phase,'recovery');assert.equal(mutations(f).length,2);
+});
+for(const kind of ['create','delete'])test('second '+kind+' acknowledgement loss stops; recovery never executes the third',()=>{
+ const {f,s}=prepared(kind),api=f.context.Gmail.Users.Settings.Filters,method=kind==='create'?'create':'remove',original=api[method];let count=0;
+ api[method]=(...args)=>{if(++count===2)f.state.fail=kind==='create'?'createAck':'removeAck';return original(...args);};
+ const uncertain=step(f,s);assert.equal(uncertain.responseType,undefined);assert.equal(uncertain.run.status,'uncertain');assert.equal(uncertain.run.index,1);assert.equal(uncertain.applyTiming.completedOperations,1);assert.equal(mutations(f).length,2);
+ f.state.fail=null;const r=step(f,uncertain);assert.equal(r.responseType,undefined);assert.equal(r.applyTiming.phase,'recovery');assert.equal(r.applyTiming.gmailCheckCount,null);assert.equal(mutations(f).length,2);
+ assert.equal(r.run.index,kind==='delete'?2:1);
+});
+test('failed second Gmail read stops without issuing any further mutation',()=>{
+ const {f,s}=prepared();f.state.afterCreate=()=>{f.state.fail='filters';};assert.throws(()=>step(f,s));assert.equal(mutations(f).length,1);f.state.fail=null;assert.equal(f.context.getWorkspace().run.index,1);
+});
+test('final comparison remains separate and detects changes after the last operation',()=>{
+ const {f,s}=prepared('create',2);const r=step(f,s);assert.equal(r.index,2);assert.equal(r.status,'running');
+ f.remote[0].criteria.subject='external';const final=step(f,r);assert.equal(final.run.status,'conflict');assert.equal(mutations(f).length,2);
+ const empty=prepared('create',0),done=step(empty.f,empty.s);assert.equal(done.run.status,'complete');assert.equal(done.applyTiming.gmailCheckCount,1);assert.equal(done.applyTiming.phase,'final');assert.equal(mutations(empty.f).length,0);
+});
+test('one script lock spans the batch and releases after exceptions',()=>{
+ const {f,s}=prepared();let held=false;f.context.LockService.getScriptLock=()=>({tryLock:()=>{if(held)return false;held=true;return true;},releaseLock:()=>{held=false;}});
+ f.state.afterCreate=()=>assert.throws(()=>f.context.getWorkspace(),/実行中/);
+ const r=step(f,s);assert.equal(r.completedOperations,3);assert.equal(held,false);
+ f.state.fail='filters';assert.throws(()=>step(f,r));assert.equal(held,false);
+});

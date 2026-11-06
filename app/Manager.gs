@@ -1,4 +1,4 @@
-var MANAGER_MODULE_VERSION_ = '1.0.0';
+var MANAGER_MODULE_VERSION_ = '1.1.2';
 var MANAGER_SCHEMA_ = 1;
 var MANAGER_SHEET_ = '_管理履歴';
 var MANAGER_POINTER_ = 'MANAGER_HEAD';
@@ -196,6 +196,37 @@ function acceptOperation_(state, op, created) {
   } else run.expected = run.expected.filter(function (f) { return f.id !== op.id; });
   run.index++; run.inflight = null; run.error = ''; run.status = 'running';
 }
+/** Reconcile only the observed create/list omission for a confirmed ordinary-rule creation. */
+function runExpectedMatches_(state, live) {
+  var run = state.run;
+  if (remoteFingerprint_(live) === remoteFingerprint_(run.expected)) return true;
+  var proposed = clone_(run.expected), updates = [];
+  proposed.forEach(function (expected, index) {
+    var actuals = live.filter(function (f) { return f.id === expected.id; });
+    if (actuals.length !== 1 || signature_(actuals[0]) === signature_(expected)) return;
+    var action = expected.action || {}, add = action.addLabelIds || [], remove = action.removeLabelIds || [];
+    if (!add.includes('TRASH') || add.includes('INBOX') || remove.includes('TRASH') || !remove.includes('INBOX')) return;
+    var bindings = run.bindings.filter(function (b) { return b.id === expected.id; });
+    if (bindings.length !== 1 || bindings[0].ruleIds.length !== 1) return;
+    var binding = bindings[0], id = binding.ruleIds[0];
+    if (run.bindings.filter(function (b) { return b.ruleIds.includes(id); }).length !== 1) return;
+    var rules = state.rules.filter(function (r) { return r.id === id && r.kind === 'filter'; });
+    var completed = run.operations.slice(0, run.index).filter(function (op) {
+      return op.type === 'create' && op.ruleIds.length === 1 && op.ruleIds[0] === id && signature_(op.body) === signature_(expected);
+    });
+    if (completed.length !== 1 || rules.length !== 1 || signature_(rules[0].body) !== signature_(expected) || signature_(binding.body) !== signature_(expected)) return;
+    var normalized = clone_(expected);
+    normalized.action.removeLabelIds = remove.filter(function (label) { return label !== 'INBOX'; });
+    if (signature_(normalized) !== signature_(actuals[0])) return;
+    proposed[index] = clone_(actuals[0]);
+    updates.push({ binding: binding, rule: rules[0], body: payload_(actuals[0]) });
+  });
+  // Do not adopt even a recognized difference if ANY other difference remains.
+  if (!updates.length || remoteFingerprint_(live) !== remoteFingerprint_(proposed)) return false;
+  run.expected = proposed;
+  updates.forEach(function (update) { update.binding.body = clone_(update.body); update.rule.body = clone_(update.body); });
+  return true;
+}
 /** May reconcile acknowledged absence, but never issues a Gmail mutation. */
 function inspectApplyStatus(request) {
   return managerLock_(function () {
@@ -204,7 +235,7 @@ function inspectApplyStatus(request) {
     if (!run || run.id !== request.runId) throw new Error('反映処理が見つかりません。');
     if (run.status === 'complete') return workspaceView_(state);
     if (run.inflight) return inspectRecovery_(state);
-    if (remoteFingerprint_(liveFilters_()) !== remoteFingerprint_(run.expected)) {
+    if (!runExpectedMatches_(state, liveFilters_())) {
       run.status = 'conflict'; run.error = 'Gmail側に予定外の変更があります。後続の変更は停止しています。';
     } else {
       run.status = 'running'; run.error = '現在の状態が予定と一致しています。「反映を続ける」で再開できます。';
@@ -213,7 +244,9 @@ function inspectApplyStatus(request) {
   });
 }
 function continueApply(request) {
-  var started = Date.now(), timing = { readMs: 0, gmailCheckMs: 0, saveMs: 0, gmailMutationMs: 0, responseMs: 0 };
+  var started = Date.now(), batch = request && request.responseMode === 'batch-v1';
+  var timing = { readMs: 0, gmailCheckMs: 0, gmailCheckCount: 0, saveMs: 0, gmailMutationMs: 0, responseMs: 0,
+    baseIndex: null, completedOperations: 0, phase: 'operations' };
   function measured(key, fn) { var at = Date.now(); try { return fn(); } finally { timing[key] += Date.now() - at; } }
   var result = managerLock_(function () {
     var io = {};
@@ -222,39 +255,55 @@ function continueApply(request) {
     var state = measured('readMs', function () { return readWorkspace_(io); }); requireRevision_(request, state);
     var run = state.run;
     if (!run || run.id !== request.runId) throw new Error('反映処理が見つかりません。');
-    if (run.status === 'complete') return fullView();
-    if (run.inflight) return inspectRecovery_(state);
-    var live = measured('gmailCheckMs', liveFilters_);
-    if (remoteFingerprint_(live) !== remoteFingerprint_(run.expected)) {
-      run.status = 'conflict'; run.error = '反映中にGmail側の変更を検出しました。後続の変更は停止しています。';
-      save(); return fullView();
+    timing.baseIndex = run.index;
+    if (run.status === 'complete') { timing.phase = 'complete'; return fullView(); }
+    // Recovery may reconcile a previous operation, but never starts a new mutation in this RPC.
+    if (run.inflight) { timing.phase = 'recovery'; timing.gmailCheckCount = null; return inspectRecovery_(state); }
+    var limit = batch ? 3 : 1;
+    for (var completed = 0; completed < limit; completed++) {
+      // Soft start budget only. Never abandon intent/result persistence for an issued operation.
+      if (completed > 0 && Date.now() - started >= 15000) break;
+      timing.gmailCheckCount++;
+      var live = measured('gmailCheckMs', liveFilters_);
+      if (!runExpectedMatches_(state, live)) {
+        run.status = 'conflict'; run.error = '反映中にGmail側の変更を検出しました。後続の変更は停止しています。';
+        timing.phase = 'stopped'; save(); return fullView();
+      }
+      // Only an RPC that starts with all operations done can finalize the run.
+      if (run.index === run.operations.length) {
+        timing.phase = 'final'; finishRun_(state); save(); return fullView();
+      }
+      // The comparison admits this operation; do not discard it after a slow Gmail read.
+      var op = run.operations[run.index];
+      // Write-ahead intent and pointer readback MUST complete before issuing the API call.
+      run.inflight = { index: run.index, startedAt: new Date().toISOString() }; run.status = 'running';
+      save();
+      var created;
+      try {
+        if (op.type === 'create') {
+          created = measured('gmailMutationMs', function () { return Gmail.Users.Settings.Filters.create(op.body, 'me'); });
+          if (!created || typeof created.id !== 'string' || signature_(created) !== signature_(op.body)) throw new Error('Gmailからの作成結果を確認できません。');
+          if (run.expected.some(function (f) { return f.id === created.id; })) throw new Error('作成結果のIDが重複しています。');
+        } else measured('gmailMutationMs', function () { Gmail.Users.Settings.Filters.remove('me', op.id); });
+      } catch (error) {
+        if (op.type === 'create' && /Filter already exists/i.test(error.message || '')) run.duplicateError = { index: run.index, signature: signature_(op.body), message: error.message };
+        run.status = 'uncertain'; run.error = '結果の確認が必要です。自動再試行はしていません。詳細: ' + error.message;
+        timing.phase = 'stopped'; save(); return fullView();
+      }
+      acceptOperation_(state, op, created);
+      save();
+      timing.completedOperations++;
+      if (run.index === run.operations.length) break;
     }
-    if (run.index === run.operations.length) {
-      finishRun_(state); save(); return fullView();
+    if (batch || request.responseMode === 'progress-v1') {
+      var progress = {
+        responseType: batch ? 'apply-batch-v1' : 'apply-progress-v1', baseRevision: request.revision,
+        revision: state.revision, updatedAt: state.updatedAt,
+        runId: run.id, index: run.index, status: run.status, inflight: run.inflight, error: run.error
+      };
+      if (batch) { progress.baseIndex = timing.baseIndex; progress.completedOperations = timing.completedOperations; }
+      return progress;
     }
-    var op = run.operations[run.index];
-    // Write-ahead intent and pointer readback MUST complete before issuing the API call.
-    run.inflight = { index: run.index, startedAt: new Date().toISOString() }; run.status = 'running';
-    save();
-    var created;
-    try {
-      if (op.type === 'create') {
-        created = measured('gmailMutationMs', function () { return Gmail.Users.Settings.Filters.create(op.body, 'me'); });
-        if (!created || typeof created.id !== 'string' || signature_(created) !== signature_(op.body)) throw new Error('Gmailからの作成結果を確認できません。');
-        if (run.expected.some(function (f) { return f.id === created.id; })) throw new Error('作成結果のIDが重複しています。');
-      } else measured('gmailMutationMs', function () { Gmail.Users.Settings.Filters.remove('me', op.id); });
-    } catch (error) {
-      if (op.type === 'create' && /Filter already exists/i.test(error.message || '')) run.duplicateError = { index: run.index, signature: signature_(op.body), message: error.message };
-      run.status = 'uncertain'; run.error = '結果の確認が必要です。自動再試行はしていません。詳細: ' + error.message;
-      save(); return fullView();
-    }
-    acceptOperation_(state, op, created);
-    save();
-    if (request.responseMode === 'progress-v1') return {
-      responseType: 'apply-progress-v1', baseRevision: request.revision,
-      revision: state.revision, updatedAt: state.updatedAt,
-      runId: run.id, index: run.index, status: run.status, inflight: run.inflight, error: run.error
-    };
     return fullView();
   });
   timing.totalMs = Date.now() - started;
