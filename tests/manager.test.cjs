@@ -372,3 +372,10 @@ test('manual Gmail cleanup followed by refresh clears imported duplicate candida
  s=f.context.commitDraftRestore({revision:s.revision,source:'current',fingerprint:p.fingerprint,planDigest:p.digest,resolutions:[]});
  assert.equal(s.duplicateGroups.length,0);assert.equal(s.rules.length,1);
 });
+test('line breaks in From, To and subject fields are rejected before saving', () => {
+  for (const key of ['from','to','subject']) {
+    const f = fixture(); let s = f.context.initializeWorkspace();
+    const rule = { id: 'line-break', kind: 'filter', body: { criteria: { [key]: 'a@example.com\nb@example.com' }, action: { addLabelIds: ['Label_1'] } } };
+    assert.throws(() => save(f,s,[...s.rules, rule]),/改行/);
+  }
+});

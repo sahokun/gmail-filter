@@ -19,16 +19,16 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
   assert.equal(await page.locator('#unwanted').count(),0);assert.equal(await page.locator('option[value=unwanted]').count(),0);
   await page.waitForFunction(()=>document.getElementById('module-list').textContent.includes('Manager.gs: 1.1.2'));
   await page.locator('#menu').click();await page.locator('#module-versions summary').click();
-  assert.match(await page.locator('#module-browser').innerText(),/Index.html 4.12/);
+  assert.match(await page.locator('#module-browser').innerText(),/Index.html 4.13/);
   f.context.RULES_MODULE_VERSION_=undefined;await page.locator('#module-refresh').click();
   await page.waitForFunction(()=>document.getElementById('module-list').textContent.includes('Rules.gs: 未対応'));
-  f.context.RULES_MODULE_VERSION_='1.0.0';
+  f.context.RULES_MODULE_VERSION_='1.0.1';
   const versionRpc=f.context.getModuleVersions;f.context.getModuleVersions=()=>{throw new Error('old server');};
   await page.locator('#module-refresh').click();await page.getByText(/バージョンを確認できません。Code.gs/).waitFor();
   f.context.getModuleVersions=()=>{const info=versionRpc();info.actual['Index.html']='4.8';return info;};
   await page.locator('#module-refresh').click();await page.getByText(/開いている画面とサーバーの版が異なります/).waitFor();
   f.context.getModuleVersions=versionRpc;await page.locator('#module-refresh').click();
-  await page.waitForFunction(()=>document.getElementById('module-list').textContent.includes('Index.html: 4.12'));
+  await page.waitForFunction(()=>document.getElementById('module-list').textContent.includes('Index.html: 4.13'));
   await page.screenshot({path:'artifacts/module-versions-mobile.png'});
   await page.locator('[data-close="settings"]').click();
   await page.locator('#initialize').click();
@@ -99,6 +99,27 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
   assert.match(last.body.criteria.query,/from:"first@example.com" OR from:"second@example.com"/);
   assert.match(last.body.criteria.query,/subject:"発送" OR subject:"注文"/);
   assert.equal(last.body.criteria.subject,undefined);
+  // Raw-mode line breaks in From/To mean "any of" and stay in the same Gmail field.
+  await page.locator('#add').click();
+  await page.locator('#c-from').fill('raw1@example.com\n\n raw2@example.com \n');
+  await page.locator('#c-to').fill('me@example.com\r\nalias@example.com');
+  await page.locator('#editor-next').click(); await page.locator('#a-read').check(); await page.locator('#editor-save').click();
+  await page.locator('#editor').waitFor({state:'hidden'});
+  saved=f.context.getWorkspace(); last=saved.rules[saved.rules.length-1];
+  assert.equal(last.body.criteria.from,'{"raw1@example.com" "raw2@example.com"}');
+  assert.equal(last.body.criteria.to,'{"me@example.com" "alias@example.com"}');
+  assert.equal(last.body.criteria.query,undefined);
+  // Re-saving the compiled value is unchanged.
+  await page.locator('#search').fill('raw1@example.com'); await page.locator('.open-row').first().click();
+  assert.equal(await page.locator('#c-from').inputValue(),'{"raw1@example.com" "raw2@example.com"}');
+  await page.locator('#editor-next').click(); await page.locator('#editor-save').click(); await page.locator('#editor').waitFor({state:'hidden'});
+  saved=f.context.getWorkspace(); assert.equal(saved.rules.find(r=>r.id===last.id).body.criteria.from,'{"raw1@example.com" "raw2@example.com"}');
+  // A raw subject is one Gmail phrase field, so several lines need an explicit mode.
+  const ruleCount=saved.rules.length;
+  await page.locator('#add').click(); await page.locator('#c-subject').fill('発送\n注文');
+  await page.locator('#editor-next').click(); await page.locator('#a-read').check(); await page.locator('#editor-save').click();
+  await page.getByText(/件名を複数指定する場合/).waitFor(); await page.locator('[data-close="editor"]').click();
+  assert.equal(f.context.getWorkspace().rules.length,ruleCount);
   // A conditional never-spam edit stays on the same filter, with no allowlist conversion.
   await page.locator('#search').fill('sender5@example.com'); await page.locator('.open-row').first().click();
   await page.locator('#editor-next').click(); await page.locator('#a-never').check(); await page.locator('#editor-save').click();

@@ -24,7 +24,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
       function invoke(name, argument) {
         const a = window.testApi;
         a.calls.push(name);
-        if (name === 'getModuleVersions') return {actual:{'Code.gs':'1.1.3','Rules.gs':'1.0.0','Manager.gs':'1.1.2','Restore.gs':'1.0.0','Index.html':'4.12','Import.html':'1.1'},expected:{'Code.gs':'1.1.3','Rules.gs':'1.0.0','Manager.gs':'1.1.2','Restore.gs':'1.0.0','Index.html':'4.12','Import.html':'1.1'}};
+        if (name === 'getModuleVersions') return {actual:{'Code.gs':'1.1.4','Rules.gs':'1.0.1','Manager.gs':'1.1.2','Restore.gs':'1.0.0','Index.html':'4.13','Import.html':'1.1'},expected:{'Code.gs':'1.1.4','Rules.gs':'1.0.1','Manager.gs':'1.1.2','Restore.gs':'1.0.0','Index.html':'4.13','Import.html':'1.1'}};
         if (name === 'getAppState') return { owner: 'owner@example.com', version: 'import-1', snapshots: a.snapshots, incomplete: 0, invalid: 0 };
         if (name === 'importFilters') {
           if (a.failImport) throw new Error('模擬の保存失敗');

@@ -1,4 +1,4 @@
-var RULES_MODULE_VERSION_ = '1.0.0';
+var RULES_MODULE_VERSION_ = '1.0.1';
 /** Pure rule validation/compiler. No Google calls; shared by preview and execution. */
 var RULE_QUERY_LIMIT_ = 1400;
 function clone_(value) { return JSON.parse(JSON.stringify(value)); }
@@ -78,6 +78,10 @@ function validateBody_(body, labels, forwards) {
   var c = body.criteria, a = body.action;
   ['from','to','subject','query','negatedQuery'].forEach(function (k) {
     if (c[k] !== undefined && (typeof c[k] !== 'string' || c[k].length > RULE_QUERY_LIMIT_)) throw new Error('条件は各' + RULE_QUERY_LIMIT_ + '文字以内にしてください。');
+  });
+  // Gmail does not read a line break in these fields as several values; the editor compiles From/To lines to {"a" "b"}.
+  ['from','to','subject'].forEach(function (k) {
+    if (typeof c[k] === 'string' && /[\r\n]/.test(c[k])) throw new Error('From・To・件名に改行は使えません。編集画面で開き直して保存してください。');
   });
   ['hasAttachment','excludeChats'].forEach(function (k) { if (c[k] !== undefined && typeof c[k] !== 'boolean') throw new Error('条件の形式が不正です。'); });
   if (!Object.keys(c).some(function (k) { return k !== 'sizeComparison' && c[k] !== false && (typeof c[k] !== 'string' || c[k].trim() !== ''); })) throw new Error('条件を1つ以上指定してください。');

@@ -24,7 +24,7 @@ progress{display:block;width:100%;height:12px;accent-color:var(--blue);margin:8p
 </main>
 <footer class="bottom"><div><div id="run-compact" hidden><p id="run-compact-text" class="help"></p><progress id="run-compact-progress" max="1" value="0" aria-label="反映進捗"></progress></div><div id="selection" class="line selection" hidden><span id="selected-count"></span><button id="bulk">一括変更</button><button id="delete-selected" class="danger">削除</button><button id="clear-selection">解除</button></div><div class="line"><button id="add">＋ 新規</button><button id="review" class="primary">変更を確認 <span id="dirty-count"></span></button></div></div></footer>
 <dialog id="editor"><div class="dialog-head line spread"><h2 id="editor-title">ルール編集</h2><button data-close="editor">閉じる</button></div><div class="dialog-body">
-<div id="condition-step"><p class="muted">1 / 2　条件</p><p class="help">異なる項目同士はAND（すべて一致）。From・To・件名はそのまま入力、または複数指定を選べます。高度な検索式は「含む・検索式」に入力します。</p>
+<div id="condition-step"><p class="muted">1 / 2　条件</p><p class="help">異なる項目同士はAND（すべて一致）。From・To・件名はそのまま入力、または複数指定を選べます。「そのまま」のFrom・Toは1行1アドレスで、複数行はいずれかに一致します。高度な検索式は「含む・検索式」に入力します。</p>
 <div id="condition-fields"></div>
 <label class="field" for="size">サイズ</label><div class="three"><select id="size-comparison"><option value="larger">より大きい</option><option value="smaller">より小さい</option></select><input id="size" type="number" min="0" step="1" aria-label="サイズ値"><select id="size-unit" aria-label="サイズ単位"><option value="1">B</option><option value="1024">KB</option><option value="1048576">MB</option></select></div>
 <label class="check"><input id="attachment" type="checkbox">添付ファイルあり</label><label class="check"><input id="exclude-chats" type="checkbox">チャットを除外</label>
@@ -60,7 +60,7 @@ progress{display:block;width:100%;height:12px;accent-color:var(--blue);margin:8p
 </div><div class="dialog-foot"><button id="restore-save" class="primary full" disabled>復元した下書きを保存</button></div></dialog>
 <script>
 'use strict';
-const INDEX_MODULE_VERSION_ = '4.12';
+const INDEX_MODULE_VERSION_ = '4.13';
 const $=id=>document.getElementById(id);
 const model={state:null,tab:'filter',selected:new Set(),visible:50,busy:false,editing:null,scroll:0};
 const conditions=[['from','From'],['to','To'],['subject','件名'],['query','含む・検索式'],['negatedQuery','含まない・検索式']];
@@ -176,11 +176,26 @@ actions.forEach(([id,text])=>{const label=el('label',undefined,'check');const in
 function fillLabelSelect(id,bulk=false){$(id).replaceChildren(...(bulk?[option('keep','変更しない'),option('','ユーザーラベルを外す')]:[option('','指定なし')]));(model.state.labels||[]).filter(l=>l.type==='user'||l.id.startsWith('Label_')).forEach(l=>$(id).append(option(l.id,l.name)));}
 function editorStep(step){$('condition-step').hidden=step!==1;$('action-step').hidden=step!==2;$('editor-next').hidden=step!==1;$('editor-back').hidden=step!==2;$('editor-save').hidden=step!==2;$('editor').scrollTop=0;}
 function openEditor(rule){model.editing=rule?copy(rule):{id:uid(),kind:'filter',body:{criteria:{},action:{}}};const r=model.editing,c=r.body.criteria,a=r.body.action;model.scroll=window.scrollY;conditions.forEach(([k])=>{$('c-'+k).value=c[k]||'';$('mode-'+k).value='raw';});$('size').value=c.size??'';$('size-unit').value='1';$('size-comparison').value=c.sizeComparison||'larger';$('attachment').checked=!!c.hasAttachment;$('exclude-chats').checked=!!c.excludeChats;actions.forEach(([id,t,k,v])=>{$('a-'+id).checked=(a[k]||[]).includes(v);});fillLabelSelect('user-label');const label=(a.addLabelIds||[]).find(id=>id.startsWith('Label_'));if(label&&!Array.from($('user-label').options).some(o=>o.value===label))$('user-label').append(option(label,label+'（不明）'));$('user-label').value=label||'';$('importance').value=(a.addLabelIds||[]).includes('IMPORTANT')?'yes':(a.removeLabelIds||[]).includes('IMPORTANT')?'no':'';$('category').value=(a.addLabelIds||[]).find(id=>id.startsWith('CATEGORY_'))||'';$('forward').replaceChildren(option('','転送しない'));(model.state.forwards||[]).forEach(email=>$('forward').append(option(email,email)));if(a.forward&&!model.state.forwards.includes(a.forward))$('forward').append(option(a.forward,a.forward+'（確認不可・既存）'));$('forward').value=a.forward||'';$('forward-note').textContent=model.state.forwardError||'';$('raw').textContent=JSON.stringify(r,null,2);$('editor-title').textContent=rule?'ルールを編集':'新しいルール';$('editor-delete').hidden=!rule;localError('editor-error',null);editorStep(1);openDialog('editor');}
+/** 入力行をGmailのフレーズとして引用する。引用符とバックスラッシュはエスケープ規則が不明なため拒否する。 @param {string} s 1項目 @param {string} message 拒否時の文言 @returns {string} 引用した語 */
+function quoteTerm(s,message){if(/["\\]/.test(s))throw new Error(message);return '"'+s+'"';}
+/**
+ * 「そのまま」の入力をGmailの条件値にする。From・Toの複数行は、専用アドレス帳と同じ `{"a" "b"}`（いずれか）にして同じ項目に残す。
+ * 改行をそのままGmailへ送ると複数指定として解釈されないため、改行を含む値は返さない。
+ * @param {string} key 条件の項目名 @param {string} raw 前後の空白を除いた入力 @returns {string} 条件値
+ */
+function rawExpression(key,raw){
+ if(key==='query'||key==='negatedQuery')return raw;
+ const lines=raw.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+ if(lines.length===1)return lines[0];
+ if(key==='subject')throw new Error('件名を複数指定する場合は「いずれか」か「すべて」を選んでください。');
+ return '{'+lines.map(s=>quoteTerm(s,'From・Toを複数行で入力する場合、引用符やバックスラッシュは使えません。1行で入力してください。')).join(' ')+'}';
+}
 function inputExpression(key){
  const raw=$('c-'+key).value.trim(),mode=$('mode-'+key).value;
- if(!raw||mode==='raw')return raw;
+ if(!raw)return raw;
+ if(mode==='raw')return rawExpression(key,raw);
  const prefix=['from','to','subject'].includes(key)?key+':':'';
- function quote(s){if(/["\\]/.test(s))throw new Error('引用符やバックスラッシュを含む場合は「そのまま」または検索式で入力してください。');return prefix+'"'+s+'"';}
+ const quote=s=>prefix+quoteTerm(s,'引用符やバックスラッシュを含む場合は「そのまま」または検索式で入力してください。');
  if(mode==='phrase')return quote(raw);
  const terms=raw.split(/\r?\n/).map(s=>s.trim()).filter(Boolean).map(quote);
  return mode==='or'?'('+terms.join(' OR ')+')':terms.join(' ');
