@@ -107,3 +107,14 @@ test('one script lock spans the batch and releases after exceptions',()=>{
  const r=step(f,s);assert.equal(r.completedOperations,3);assert.equal(held,false);
  f.state.fail='filters';assert.throws(()=>step(f,r));assert.equal(held,false);
 });
+test('second result-save failure at every barrier stage either keeps the marker recoverable or publishes the result',()=>{
+ for(const failure of ['journalWrite','journalCommit','journalReadback','flush','pointer','pointerAck']){
+  const {f,s}=prepared(),write=f.context.writeWorkspace_;
+  f.context.writeWorkspace_=(state,io)=>{if(state.run?.index===2&&!state.run.inflight)f.state.fail=failure;return write(state,io);};
+  assert.throws(()=>step(f,s));assert.equal(mutations(f).length,2);f.state.fail=null;f.context.writeWorkspace_=write;
+  const loaded=f.context.getWorkspace();
+  if(failure==='pointerAck'){assert.equal(loaded.run.index,2);assert.equal(loaded.run.inflight,null);continue;}
+  assert.equal(loaded.run.index,1);assert.equal(loaded.run.inflight.index,1);
+  const recovered=step(f,loaded);assert.equal(recovered.applyTiming.phase,'recovery');assert.equal(recovered.run.status,'uncertain');assert.equal(mutations(f).length,2);
+ }
+});
