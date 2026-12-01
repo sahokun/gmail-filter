@@ -33,7 +33,7 @@ function prepared(){
   assert.equal(f.remote.length,3);assert.match(await p.locator('#run-current').innerText(),/今回の開始対象/);
   assert.match(await p.locator('#apply-timing').textContent(),/操作 1〜3（3操作完了・通信内の合計）/);
   assert.match(await p.locator('#apply-timing').textContent(),/1操作あたりの通信平均/);
-  assert.match(await p.locator('#apply-timing').textContent(),/Gmail確認 [\d.]+秒（3回）/);
+  assert.match(await p.locator('#apply-timing').textContent(),/Gmail確認 [\d.]+秒（1回）、実行前記録 [\d.]+秒/);
   await p.screenshot({path:'artifacts/batch-progress-mobile.png'});
   release();await p.getByText('反映しました（追加5件・削除0件）',{exact:true}).waitFor();
   assert.equal(calls,3);assert.equal(f.remote.length,5);assert.equal(await p.locator('#run-panel').isHidden(),true);
@@ -45,11 +45,11 @@ function prepared(){
   const checks=await open(prepared());
   const validation=await checks.evaluate(()=>{
    const original=copy(model.state),r=original.run;
-   const valid={responseType:'apply-batch-v1',runId:r.id,baseRevision:original.revision,baseIndex:0,revision:original.revision+6,index:3,completedOperations:3,status:'running',inflight:null,error:''};
-   const patches=[{completedOperations:0},{completedOperations:4},{completedOperations:1.5},{completedOperations:undefined},{baseIndex:1},{index:2},{index:99},{index:3.5},{runId:'other'},{baseRevision:-1},{revision:original.revision+5},{status:'uncertain'},{inflight:{}},{error:'bad'},{responseType:'unknown'}];
+   const valid={responseType:'apply-batch-v2',runId:r.id,baseRevision:original.revision,baseIndex:0,revision:original.revision+3,index:3,completedOperations:3,status:'running',inflight:null,error:''};
+   const patches=[{completedOperations:0},{completedOperations:4},{completedOperations:1.5},{completedOperations:undefined},{baseIndex:1},{index:2},{index:99},{index:3.5},{runId:'other'},{baseRevision:-1},{revision:original.revision+2},{revision:original.revision+6},{responseType:'apply-batch-v1'},{status:'uncertain'},{inflight:{}},{error:'bad'},{responseType:'unknown'}];
    for(const patch of patches){model.state=copy(original);const before=JSON.stringify(model.state);let rejected=false;try{acceptApply({...valid,...patch});}catch(e){rejected=e.message.includes('自動続行を停止');}if(!rejected||JSON.stringify(model.state)!==before)return false;}
-   for(const count of [1,2,3]){model.state=copy(original);acceptApply({...valid,completedOperations:count,index:count,revision:original.revision+2*count});if(model.state.run.index!==count)return false;}
-   model.state=copy(original);acceptApply({...valid,responseType:'apply-progress-v1',index:1,revision:original.revision+2});if(model.state.run.index!==1)return false;
+   for(const count of [1,2,3]){model.state=copy(original);acceptApply({...valid,completedOperations:count,index:count,revision:original.revision+count});if(model.state.run.index!==count)return false;}
+   model.state=copy(original);acceptApply({...valid,responseType:'apply-progress-v1',index:1,revision:original.revision+1});if(model.state.run.index!==1)return false;
    return true;
   });assert.equal(validation,true);
   const recoveryTiming=await checks.evaluate(()=>{

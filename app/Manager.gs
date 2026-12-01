@@ -1,7 +1,10 @@
-var MANAGER_MODULE_VERSION_ = '1.1.2';
+var MANAGER_MODULE_VERSION_ = '1.2.0';
 var MANAGER_SCHEMA_ = 1;
 var MANAGER_SHEET_ = '_管理履歴';
 var MANAGER_POINTER_ = 'MANAGER_HEAD';
+var MANAGER_INFLIGHT_ = 'MANAGER_INFLIGHT';
+var APPLY_BATCH_LIMIT_ = 3;
+var APPLY_START_BUDGET_MS_ = 15000;
 
 function managerLock_(fn) {
   assertOwner_();
@@ -19,7 +22,8 @@ function workspaceSheets_(book, io) {
   return io.sheets || (io.sheets = book.getSheets());
 }
 function readWorkspace_(io) {
-  var pointer = PropertiesService.getScriptProperties().getProperty(MANAGER_POINTER_);
+  var props = PropertiesService.getScriptProperties();
+  var pointer = props.getProperty(MANAGER_POINTER_);
   if (!pointer) return null;
   var p = JSON.parse(pointer), book = workspaceBook_(io);
   var sheet = workspaceSheets_(book, io).filter(function (s) { return s.getSheetId() === p.sheetId; })[0];
@@ -31,7 +35,40 @@ function readWorkspace_(io) {
   if (meta.revision !== p.revision || commit.revision !== p.revision || commit.digest !== meta.digest || digest_(chunks) !== meta.digest) throw new Error('管理履歴が破損しています。Gmailへの反映を停止しました。');
   var state = JSON.parse(chunks.join(''));
   if (state.schema !== MANAGER_SCHEMA_ || state.owner !== assertOwner_() || state.revision !== p.revision) throw new Error('管理履歴の所有者または形式が不正です。');
+  return mergeInflightMarker_(state, props.getProperty(MANAGER_INFLIGHT_));
+}
+/**
+ * 実行前の記録（MANAGER_INFLIGHT）を、保存済みの状態に重ねる。
+ * 記録はGmail操作の直前に書き、結果の保存でrevisionが進むと古くなる。削除はしない。
+ * @param {Object} state 読み戻して検証済みの管理状態。
+ * @param {?string} raw Script Propertiesの記録。
+ * @return {Object} 実行中の操作を反映した管理状態。
+ * @throws {Error} 同じrevision・runに対する記録が保存済みの位置と一致しないとき。
+ */
+function mergeInflightMarker_(state, raw) {
+  if (!raw) return state;
+  var marker;
+  try { marker = JSON.parse(raw); } catch (error) { throw new Error('実行前の記録を読み取れません。Gmailへの反映を停止しました。'); }
+  if (!isObject_(marker)) throw new Error('実行前の記録を読み取れません。Gmailへの反映を停止しました。');
+  var run = state.run;
+  if (marker.revision !== state.revision || !run || marker.runId !== run.id) return state;
+  // A current marker is written only while the saved run has no in-flight operation at this position.
+  if (marker.index !== run.index || run.inflight || typeof marker.startedAt !== 'string') throw new Error('実行前の記録と管理履歴が一致しません。Gmailへの反映を停止しました。');
+  run.inflight = { index: marker.index, startedAt: marker.startedAt }; run.status = 'running';
   return state;
+}
+/**
+ * Gmail操作の直前に、実行中の操作を示す小さな記録を書き、読み戻して確認する。
+ * 管理履歴の全体保存は操作後の結果保存だけで行う。
+ * @param {Object} state run.inflightを設定済みの管理状態（revisionは保存済みの値）。
+ * @throws {Error} 記録を保存・確認できないとき。このときGmail操作を発行してはならない。
+ */
+function writeInflightMarker_(state) {
+  var run = state.run;
+  var marker = JSON.stringify({ runId: run.id, revision: state.revision, index: run.inflight.index, startedAt: run.inflight.startedAt });
+  var props = PropertiesService.getScriptProperties();
+  props.setProperty(MANAGER_INFLIGHT_, marker);
+  if (props.getProperty(MANAGER_INFLIGHT_) !== marker) throw new Error('実行前の記録を確認できません。Gmailは変更していません。再読込してください。');
 }
 function writeWorkspace_(state, io) {
   state.revision++;
@@ -244,8 +281,8 @@ function inspectApplyStatus(request) {
   });
 }
 function continueApply(request) {
-  var started = Date.now(), batch = request && request.responseMode === 'batch-v1';
-  var timing = { readMs: 0, gmailCheckMs: 0, gmailCheckCount: 0, saveMs: 0, gmailMutationMs: 0, responseMs: 0,
+  var started = Date.now(), batch = request && request.responseMode === 'batch-v2';
+  var timing = { readMs: 0, gmailCheckMs: 0, gmailCheckCount: 0, markerMs: 0, saveMs: 0, gmailMutationMs: 0, responseMs: 0,
     baseIndex: null, completedOperations: 0, phase: 'operations' };
   function measured(key, fn) { var at = Date.now(); try { return fn(); } finally { timing[key] += Date.now() - at; } }
   var result = managerLock_(function () {
@@ -259,25 +296,31 @@ function continueApply(request) {
     if (run.status === 'complete') { timing.phase = 'complete'; return fullView(); }
     // Recovery may reconcile a previous operation, but never starts a new mutation in this RPC.
     if (run.inflight) { timing.phase = 'recovery'; timing.gmailCheckCount = null; return inspectRecovery_(state); }
-    var limit = batch ? 3 : 1;
+    var limit = batch ? APPLY_BATCH_LIMIT_ : 1, reconciled = false;
     for (var completed = 0; completed < limit; completed++) {
       // Soft start budget only. Never abandon intent/result persistence for an issued operation.
-      if (completed > 0 && Date.now() - started >= 15000) break;
-      timing.gmailCheckCount++;
-      var live = measured('gmailCheckMs', liveFilters_);
-      if (!runExpectedMatches_(state, live)) {
-        run.status = 'conflict'; run.error = '反映中にGmail側の変更を検出しました。後続の変更は停止しています。';
-        timing.phase = 'stopped'; save(); return fullView();
+      if (completed > 0 && Date.now() - started >= APPLY_START_BUDGET_MS_) break;
+      // One comparison per RPC. A later operation on an externally replaced ID fails at Gmail and stops as
+      // uncertain; other external edits are caught by the next RPC's comparison, before its first mutation.
+      if (completed === 0) {
+        timing.gmailCheckCount++;
+        var live = measured('gmailCheckMs', liveFilters_), expectedBefore = canonical_(run.expected);
+        if (!runExpectedMatches_(state, live)) {
+          run.status = 'conflict'; run.error = '反映中にGmail側の変更を検出しました。後続の変更は停止しています。';
+          timing.phase = 'stopped'; save(); return fullView();
+        }
+        // The marker carries no state, so a reconciled representation must be saved before any mutation.
+        // The extra revision makes a compact reply unverifiable by the UI, so this rare path replies in full.
+        if (canonical_(run.expected) !== expectedBefore) { reconciled = true; save(); }
+        // Only an RPC that starts with all operations done can finalize the run.
+        if (run.index === run.operations.length) {
+          timing.phase = 'final'; finishRun_(state); save(); return fullView();
+        }
       }
-      // Only an RPC that starts with all operations done can finalize the run.
-      if (run.index === run.operations.length) {
-        timing.phase = 'final'; finishRun_(state); save(); return fullView();
-      }
-      // The comparison admits this operation; do not discard it after a slow Gmail read.
       var op = run.operations[run.index];
-      // Write-ahead intent and pointer readback MUST complete before issuing the API call.
+      // The verified intent marker MUST exist before issuing the API call; the full save follows the result.
       run.inflight = { index: run.index, startedAt: new Date().toISOString() }; run.status = 'running';
-      save();
+      measured('markerMs', function () { writeInflightMarker_(state); });
       var created;
       try {
         if (op.type === 'create') {
@@ -295,9 +338,9 @@ function continueApply(request) {
       timing.completedOperations++;
       if (run.index === run.operations.length) break;
     }
-    if (batch || request.responseMode === 'progress-v1') {
+    if (!reconciled && (batch || request.responseMode === 'progress-v1')) {
       var progress = {
-        responseType: batch ? 'apply-batch-v1' : 'apply-progress-v1', baseRevision: request.revision,
+        responseType: batch ? 'apply-batch-v2' : 'apply-progress-v1', baseRevision: request.revision,
         revision: state.revision, updatedAt: state.updatedAt,
         runId: run.id, index: run.index, status: run.status, inflight: run.inflight, error: run.error
       };

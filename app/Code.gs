@@ -1,4 +1,4 @@
-var CODE_MODULE_VERSION_ = '1.1.4';
+var CODE_MODULE_VERSION_ = '1.1.5';
 var APP_VERSION_ = 'import-1';
 var SNAPSHOT_PREFIX_ = '取込_';
 var SNAPSHOT_SCHEMA_ = 1;
@@ -252,7 +252,7 @@ function getModuleVersions() {
     } catch (error) { return null; }
   }
   return {
-    expected: { 'Code.gs': '1.1.4', 'Rules.gs': '1.0.1', 'Manager.gs': '1.1.2', 'Restore.gs': '1.0.0', 'Index.html': '4.13', 'Import.html': '1.1' },
+    expected: { 'Code.gs': '1.1.5', 'Rules.gs': '1.0.1', 'Manager.gs': '1.2.0', 'Restore.gs': '1.0.0', 'Index.html': '4.14', 'Import.html': '1.1' },
     actual: {
       'Code.gs': typeof CODE_MODULE_VERSION_ === 'string' ? CODE_MODULE_VERSION_ : null,
       'Rules.gs': typeof RULES_MODULE_VERSION_ === 'string' ? RULES_MODULE_VERSION_ : null,

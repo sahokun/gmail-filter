@@ -2,7 +2,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {fixture}=require('./fixture.cjs');
 const plain=x=>JSON.parse(JSON.stringify(x));
-const expected={'Code.gs':'1.1.4','Rules.gs':'1.0.1','Manager.gs':'1.1.2','Restore.gs':'1.0.0','Index.html':'4.13','Import.html':'1.1'};
+const expected={'Code.gs':'1.1.5','Rules.gs':'1.0.1','Manager.gs':'1.2.0','Restore.gs':'1.0.0','Index.html':'4.14','Import.html':'1.1'};
 function prepared(count=1){
  const f=fixture({filters:Array.from({length:count},(_,i)=>({id:'old-'+i,criteria:{from:'user'+i+'@example.com'},action:{addLabelIds:['STARRED']}}))});
  let s=f.context.initializeWorkspace();s.rules[0].body.criteria.subject='changed';
@@ -21,7 +21,7 @@ test('module versions come from deployed declarations, without initializing or c
  assert.equal(old.actual['Index.html'],null);assert.equal(old.actual['Import.html'],'0.1');
  assert.throws(()=>fixture({active:'other@example.com'}).context.getModuleVersions());
 });
-test('each compact create/delete reuses handles and preserves both full durability barriers',()=>{
+test('each compact create/delete reuses handles, verifies an intent marker before and a full barrier after the mutation',()=>{
  const {f,s}=prepared();let current=s;
  for(const mutation of ['filters.create','filters.remove']){
   const offset=f.calls.length;current=step(f,current);const calls=f.calls.slice(offset);
@@ -29,9 +29,9 @@ test('each compact create/delete reuses handles and preserves both full durabili
   assert.equal(calls.filter(x=>x==='book').length,1);
   assert.equal(calls.filter(x=>x==='book.getSheets').length,1);
   assert.equal(calls.filter(x=>x==='filters.list').length,1);
-  const ordered=calls.filter(x=>['sheet.setValues','sheet.flush','sheet.getValues','props.set:MANAGER_HEAD','props.get:MANAGER_HEAD','filters.create','filters.remove'].includes(x));
+  const ordered=calls.filter(x=>['sheet.setValues','sheet.flush','sheet.getValues','props.set:MANAGER_HEAD','props.get:MANAGER_HEAD','props.set:MANAGER_INFLIGHT','props.get:MANAGER_INFLIGHT','filters.create','filters.remove'].includes(x));
   const barrier=['sheet.setValues','sheet.flush','sheet.getValues','props.set:MANAGER_HEAD','props.get:MANAGER_HEAD'];
-  assert.deepEqual(ordered,['props.get:MANAGER_HEAD','sheet.getValues',...barrier,mutation,...barrier]);
+  assert.deepEqual(ordered,['props.get:MANAGER_HEAD','sheet.getValues','props.get:MANAGER_INFLIGHT','props.set:MANAGER_INFLIGHT','props.get:MANAGER_INFLIGHT',mutation,...barrier]);
  }
  const offset=f.calls.length;const done=step(f,current);
  assert.equal(done.responseType,undefined);assert.equal(done.run.status,'complete');assert.equal(done.rules.length,1);
@@ -51,7 +51,7 @@ test('compact reply is bounded and keeps equivalent durable state to legacy full
  console.log('500-rule response bytes: full='+fullBytes+', compact='+bytes+'; book opens/sheet enumerations: 3 -> 1 each.');
 });
 test('compact request does not bypass save failures, response loss, or external changes',()=>{
- for(const fail of ['journalWrite','journalCommit','journalReadback','flush','pointer','pointerAck']){
+ for(const fail of ['marker','markerAck','markerLost']){
   const {f,s}=prepared();f.state.fail=fail;assert.throws(()=>step(f,s));assert.equal(f.calls.includes('filters.create'),false);
  }
  const lost=prepared();lost.f.state.fail='createAck';let uncertain=step(lost.f,lost.s);

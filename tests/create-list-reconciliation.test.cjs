@@ -28,11 +28,13 @@ test('persisted conflict resumes confirmed create without replay and remains sta
  assert.equal(f.context.remoteFingerprint_(s.baseline),f.context.remoteFingerprint_(f.remote));
  const restored=f.context.previewDraftRestore({revision:s.revision,source:'file',json:JSON.stringify(s)});assert.equal(restored.operations.length,0);
 });
-test('same-batch create response versus list omission is reconciled before deletion',()=>{
+test('same-batch create response versus list omission is reconciled at the next call comparison',()=>{
  const {f,s}=setup(true),list=f.context.Gmail.Users.Settings.Filters.list;
  f.context.Gmail.Users.Settings.Filters.list=id=>{for(const record of f.remote)if(record.id!=='old')record.action.removeLabelIds=['SPAM','UNREAD'];return list(id);};
- const r=f.context.continueApply({...req(s),responseMode:'batch-v1'});
- assert.equal(r.index,2);assert.equal(r.status,'running');
+ const r=f.context.continueApply({...req(s),responseMode:'batch-v2'});
+ assert.equal(r.responseType,'apply-batch-v2');assert.equal(r.index,2);assert.equal(r.status,'running');
+ const done=f.context.continueApply({revision:r.revision,runId:r.runId,responseMode:'batch-v2'});
+ assert.equal(done.run.status,'complete');assert.deepEqual(Array.from(done.rules[0].body.action.removeLabelIds),['SPAM','UNREAD']);
  assert.equal(f.calls.filter(x=>x==='filters.create').length,1);
 });
 test('unrelated changes and unsupported mappings remain conflicts without partially adopting a candidate',()=>{
@@ -58,14 +60,29 @@ test('pre-existing filters and reverse INBOX difference are not normalized globa
  const expected=s.run.expected;s.run.expected=plain(f.remote);s.run.index=1;
  assert.equal(f.context.runExpectedMatches_(s,expected),false);
 });
+test('a batch whose first comparison reconciles saves before the marker and replies with the full state',()=>{
+ const {f,s}=setup(),offset=f.calls.length;
+ const r=f.context.continueApply({...req(s),responseMode:'batch-v2'});
+ assert.equal(r.responseType,undefined);assert.equal(r.run.index,2);assert.equal(r.revision,s.revision+2);
+ assert.deepEqual(Array.from(r.rules[0].body.action.removeLabelIds),['SPAM','UNREAD']);
+ const calls=f.calls.slice(offset).filter(x=>['sheet.flush','props.set:MANAGER_INFLIGHT','filters.remove'].includes(x));
+ assert.deepEqual(calls,['sheet.flush','props.set:MANAGER_INFLIGHT','filters.remove','sheet.flush']);
+});
 test('result save failure and deletion acknowledgement loss preserve recovery boundaries',()=>{
- for(const fail of ['journalWrite','removeAck']){
-  const {f,s}=setup();f.state.fail=fail;
-  if(fail==='journalWrite')assert.throws(()=>f.context.continueApply(req(s)));
-  else assert.equal(f.context.continueApply(req(s)).run.status,'uncertain');
-  f.state.fail=null;let loaded=f.context.getWorkspace();
-  if(fail==='journalWrite'){assert.equal(f.calls.filter(x=>x==='filters.remove').length,0);}
-  else {loaded=f.context.inspectApplyStatus(req(loaded));assert.equal(loaded.run.index,2);}
+ for(const fail of ['reconciliationSave','resultSave','removeAck']){
+  const {f,s}=setup(),write=f.context.writeWorkspace_;
+  if(fail==='reconciliationSave')f.state.fail='journalWrite';
+  if(fail==='resultSave')f.context.writeWorkspace_=(state,io)=>{if(state.run?.index===2&&!state.run.inflight)f.state.fail='journalWrite';return write(state,io);};
+  if(fail==='removeAck')f.state.fail='removeAck';
+  if(fail==='removeAck')assert.equal(f.context.continueApply(req(s)).run.status,'uncertain');
+  else assert.throws(()=>f.context.continueApply(req(s)));
+  f.state.fail=null;f.context.writeWorkspace_=write;let loaded=f.context.getWorkspace();
+  if(fail==='reconciliationSave'){assert.equal(f.calls.filter(x=>x==='filters.remove').length,0);assert.equal(loaded.run.inflight,null);}
+  else {
+   // The reconciled representation is saved before the marker, so recovery can confirm the deletion.
+   assert.equal(loaded.run.inflight.index,1);
+   loaded=f.context.inspectApplyStatus(req(loaded));assert.equal(loaded.run.index,2);assert.equal(loaded.run.status,'running');
+  }
   assert.equal(f.calls.filter(x=>x==='filters.create').length,1);
  }
 });

@@ -60,7 +60,7 @@ progress{display:block;width:100%;height:12px;accent-color:var(--blue);margin:8p
 </div><div class="dialog-foot"><button id="restore-save" class="primary full" disabled>復元した下書きを保存</button></div></dialog>
 <script>
 'use strict';
-const INDEX_MODULE_VERSION_ = '4.13';
+const INDEX_MODULE_VERSION_ = '4.14';
 const $=id=>document.getElementById(id);
 const model={state:null,tab:'filter',selected:new Set(),visible:50,busy:false,editing:null,scroll:0};
 const conditions=[['from','From'],['to','To'],['subject','件名'],['query','含む・検索式'],['negatedQuery','含まない・検索式']];
@@ -78,13 +78,13 @@ function accept(state){model.state=state;const valid=new Set((state.rules||[]).m
 // Compact replies contain only verified progress; a mismatch must stop, never retry.
 function acceptApply(state) {
  if(state.responseType) {
-  const current=model.state,run=current?.run,batch=state.responseType==='apply-batch-v1';
+  const current=model.state,run=current?.run,batch=state.responseType==='apply-batch-v2';
   const count=batch?state.completedOperations:1;
   if((!batch&&state.responseType!=='apply-progress-v1')||!run||run.status!=='running'||run.inflight||
      state.runId!==run.id||state.baseRevision!==current.revision||
      !Number.isInteger(state.revision)||state.revision<=current.revision||
      !Number.isInteger(count)||count<1||count>3||!Number.isInteger(state.index)||
-     (batch&&(!Number.isInteger(state.baseIndex)||state.baseIndex!==run.index||state.revision!==current.revision+2*count))||
+     (batch&&(!Number.isInteger(state.baseIndex)||state.baseIndex!==run.index||state.revision!==current.revision+count))||
      state.index!==run.index+count||state.index>run.operations.length||
      state.status!=='running'||state.inflight!==null||state.error!=='')
    throw new Error('反映応答と画面の状態が一致しません。自動続行を停止しました。「保存した状態を再読込」で確認してください。');
@@ -106,7 +106,7 @@ function showApplyTiming(reply,elapsed) {
  }
  const average=t?.phase==='operations'&&t.completedOperations>0?' ／ 1操作あたりの通信平均 '+seconds(elapsed/t.completedOperations):'';
  const line=label+': 通信 '+seconds(elapsed)+average+
-  (t?' ／ サーバー内 '+seconds(t.totalMs)+'（履歴読込 '+seconds(t.readMs)+'、Gmail確認 '+seconds(t.gmailCheckMs)+(Number.isInteger(t.gmailCheckCount)?'（'+t.gmailCheckCount+'回）':'（回数未計測）')+'、保存・照合 '+seconds(t.saveMs)+'、Gmail変更 '+seconds(t.gmailMutationMs)+'、応答準備 '+seconds(t.responseMs)+'）':' ／ 内訳はサーバー版の更新後に表示されます。')+'。';
+  (t?' ／ サーバー内 '+seconds(t.totalMs)+'（履歴読込 '+seconds(t.readMs)+'、Gmail確認 '+seconds(t.gmailCheckMs)+(Number.isInteger(t.gmailCheckCount)?'（'+t.gmailCheckCount+'回）':'（回数未計測）')+(Number.isFinite(t.markerMs)?'、実行前記録 '+seconds(t.markerMs):'')+'、保存・照合 '+seconds(t.saveMs)+'、Gmail変更 '+seconds(t.gmailMutationMs)+'、応答準備 '+seconds(t.responseMs)+'）':' ／ 内訳はサーバー版の更新後に表示されます。')+'。';
  model.applyTimings=[...(model.applyTimings||[]),line].slice(-5);
  $('apply-timing').textContent=model.applyTimings.join('\n')+'\n時間は1回の通信で進めた操作の合計です。サーバー内のその他処理・通信待ち・ブラウザ描画は各内訳に含みません。画面を開き直すと消えます。';
 }
@@ -231,7 +231,7 @@ function renderRun(){const s=model.state,run=s.run;$('run-panel').hidden=!run||r
  }
 
  if(!replacement&&run.inflight&&run.operations[run.index]?.type==='create'){const note=el('p','作成結果が不明です。Gmail側の処理が終了したことを確認してから選んでください。候補が同じ内容でも、自動では採用しません。','help');$('recovery').append(note);(run.candidates||[]).forEach(c=>{const b=el('button','このIDを作成結果として採用: '+c.id);b.addEventListener('click',()=>task(async()=>{if(!confirm('この候補が今回作成された設定であることを確認しましたか？'))return;accept(await rpc('resolveRecovery',{revision:model.state.revision,runId:run.id,resolution:'adopt',candidateId:c.id}));}));$('recovery').append(b);});const absent=el('button','処理終了・未作成を確認して再試行を許可');absent.addEventListener('click',()=>task(async()=>{if(!confirm('GASの実行履歴で処理終了と、Gmail側に新規作成がないことを確認しましたか？確認前の再試行は重複の原因になります。'))return;accept(await rpc('resolveRecovery',{revision:model.state.revision,runId:run.id,resolution:'absent'}));}));$('recovery').append(absent);}}
-async function applyLoop(){let n=0;model.applying=true;renderRun();$('run-panel').scrollIntoView({block:'start'});try{while(running()&&model.state.run.status==='running'&&!model.state.run.inflight){const at=performance.now();const reply=await rpc('continueApply',{revision:model.state.revision,runId:model.state.run.id,responseMode:'batch-v1'});const elapsed=performance.now()-at;acceptApply(reply);showApplyTiming(reply,elapsed);message('反映中: '+model.state.run.index+' / '+model.state.run.operations.length+'操作');if(++n>2000)throw new Error('継続回数の上限です。状態を再読込してください。');}if(model.state.run?.status==='complete'){const ops=model.state.run.operations;message('反映しました（追加'+ops.filter(o=>o.type==='create').length+'件・削除'+ops.filter(o=>o.type==='delete').length+'件）');}else message(model.state.run?.error||'反映を停止しています。',true);}finally{model.applying=false;renderRun();}}
+async function applyLoop(){let n=0;model.applying=true;renderRun();$('run-panel').scrollIntoView({block:'start'});try{while(running()&&model.state.run.status==='running'&&!model.state.run.inflight){const at=performance.now();const reply=await rpc('continueApply',{revision:model.state.revision,runId:model.state.run.id,responseMode:'batch-v2'});const elapsed=performance.now()-at;acceptApply(reply);showApplyTiming(reply,elapsed);message('反映中: '+model.state.run.index+' / '+model.state.run.operations.length+'操作');if(++n>2000)throw new Error('継続回数の上限です。状態を再読込してください。');}if(model.state.run?.status==='complete'){const ops=model.state.run.operations;message('反映しました（追加'+ops.filter(o=>o.type==='create').length+'件・削除'+ops.filter(o=>o.type==='delete').length+'件）');}else message(model.state.run?.error||'反映を停止しています。',true);}finally{model.applying=false;renderRun();}}
 $('tab-filters').onclick=()=>switchTab('filter');$('tab-allow').onclick=()=>switchTab('allow');function switchTab(tab){model.tab=tab;model.selected.clear();model.visible=50;$('tab-filters').setAttribute('aria-selected',tab==='filter');$('tab-allow').setAttribute('aria-selected',tab==='allow');$('label-filter').value='';$('action-filter').value='';render();}
 for(const id of ['search','label-filter','action-filter'])$(id).addEventListener(id==='search'?'input':'change',()=>{model.visible=50;renderList();});$('more').onclick=()=>{model.visible+=50;renderList();};$('select-all').onchange=()=>{filtered().forEach(r=>{$('select-all').checked?model.selected.add(r.id):model.selected.delete(r.id);});renderList();};$('clear-selection').onclick=()=>{model.selected.clear();renderList();};$('initialize').onclick=()=>task(async()=>{accept(await rpc('initializeWorkspace'));message('管理を開始しました。Gmailの設定は変更していません。');});$('menu').onclick=()=>openDialog('settings');document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>requestClose(b.dataset.close));$('add').onclick=()=>{if(model.tab==='allow'){localError('address-error',null);openDialog('addresses');}else openEditor();};$('editor-next').onclick=()=>editorStep(2);$('editor-back').onclick=()=>editorStep(1);
 $('editor-save').onclick=()=>task(async()=>{try{const rule=readEditor(),rules=copy(model.state.rules),index=rules.findIndex(r=>r.id===rule.id);if(index<0)rules.push(rule);else rules[index]=rule;await saveRules(rules);closeDialog('editor');window.scrollTo(0,model.scroll);}catch(e){localError('editor-error',e);}});

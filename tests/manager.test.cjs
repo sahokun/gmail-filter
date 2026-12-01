@@ -72,8 +72,8 @@ test('1000 cap accounts for temporary create-first overlap', () => {
   assert.throws(()=>f.context.previewApply({revision:s.revision}),/空き枠/);
   s=f.context.discardDraft({revision:s.revision}); s=save(f,s,s.rules.slice(1)); s=start(f,s); s=finish(f,s); assert.equal(f.remote.length,999);
 });
-test('write-ahead publication failures prevent Gmail mutation', () => {
-  for (const fail of ['journalWrite','journalCommit','journalReadback','flush','pointer','pointerAck']) {
+test('write-ahead intent marker failures prevent Gmail mutation', () => {
+  for (const fail of ['marker','markerAck','markerLost']) {
     const f=fixture(); let s=f.context.initializeWorkspace(); s=save(f,s,[{id:'allow',kind:'allow',email:'x@example.com'}]); s=start(f,s);
     f.state.fail=fail; assert.throws(()=>step(f,s)); assert.equal(f.remote.length,0);
     f.state.fail=null; const loaded=f.context.getWorkspace(); assert.ok(loaded.revision>=s.revision);

@@ -71,7 +71,9 @@ function fixture(options = {}) {
       getActiveUser: () => ({ getEmail: () => options.active ?? 'owner@example.com' }),
       getEffectiveUser: () => ({ getEmail: () => options.effective ?? 'owner@example.com' })
     },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: key => { if(key==='MANAGER_HEAD')calls.push('props.get:'+key); return props[key]; }, setProperties: value => Object.assign(props, value), setProperty: (key,value) => { calls.push('props.set:'+key); fail('pointer'); props[key] = value; fail('pointerAck'); } }) },
+    // MANAGER_HEAD failures: pointer/pointerAck. MANAGER_INFLIGHT failures: marker (before store), markerAck (stored, then throws), markerLost (silently not stored).
+    PropertiesService: { getScriptProperties: () => ({ getProperty: key => { if(key==='MANAGER_HEAD'||key==='MANAGER_INFLIGHT')calls.push('props.get:'+key); return props[key]; }, setProperties: value => Object.assign(props, value),
+      setProperty: (key,value) => { calls.push('props.set:'+key); const stage=key==='MANAGER_INFLIGHT'?'marker':'pointer'; fail(stage); if(state.fail!=='markerLost'||key!=='MANAGER_INFLIGHT')props[key] = value; fail(stage+'Ack'); } }) },
     SpreadsheetApp: {
       getActiveSpreadsheet: () => options.webContext ? null : book,
       openById: id => { calls.push('book'); assert.equal(id, 'book'); return book; },
