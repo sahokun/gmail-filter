@@ -376,6 +376,7 @@ test('line breaks in From, To and subject fields are rejected before saving', ()
   for (const key of ['from','to','subject']) {
     const f = fixture(); let s = f.context.initializeWorkspace();
     const rule = { id: 'line-break', kind: 'filter', body: { criteria: { [key]: 'a@example.com\nb@example.com' }, action: { addLabelIds: ['Label_1'] } } };
-    assert.throws(() => save(f,s,[...s.rules, rule]),/改行/);
+    const title = { from: 'From', to: 'To', subject: '件名' }[key];
+    assert.throws(() => save(f,s,[...s.rules, rule]),new RegExp(title + 'に改行は使えません。.*: a@example\\.com⏎b@example\\.com$'));
   }
 });

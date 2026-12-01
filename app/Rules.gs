@@ -80,8 +80,12 @@ function validateBody_(body, labels, forwards) {
     if (c[k] !== undefined && (typeof c[k] !== 'string' || c[k].length > RULE_QUERY_LIMIT_)) throw new Error('条件は各' + RULE_QUERY_LIMIT_ + '文字以内にしてください。');
   });
   // Gmail does not read a line break in these fields as several values; the editor compiles From/To lines to {"a" "b"}.
-  ['from','to','subject'].forEach(function (k) {
-    if (typeof c[k] === 'string' && /[\r\n]/.test(c[k])) throw new Error('From・To・件名に改行は使えません。編集画面で開き直して保存してください。');
+  var lineBreakTitles = { from: 'From', to: 'To', subject: '件名' };
+  Object.keys(lineBreakTitles).forEach(function (k) {
+    if (typeof c[k] !== 'string' || !/[\r\n]/.test(c[k])) return;
+    // Show which rule failed: bulk edits and apply validate many rules at once.
+    var shown = c[k].slice(0, 100).replace(/\r?\n|\r/g, '⏎');
+    throw new Error(lineBreakTitles[k] + 'に改行は使えません。編集画面で開き直して保存してください: ' + shown);
   });
   ['hasAttachment','excludeChats'].forEach(function (k) { if (c[k] !== undefined && typeof c[k] !== 'boolean') throw new Error('条件の形式が不正です。'); });
   if (!Object.keys(c).some(function (k) { return k !== 'sizeComparison' && c[k] !== false && (typeof c[k] !== 'string' || c[k].trim() !== ''); })) throw new Error('条件を1つ以上指定してください。');
