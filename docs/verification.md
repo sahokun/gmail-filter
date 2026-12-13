@@ -10,6 +10,7 @@
 | `node tests/restore.test.cjs` | 復元18件成功。 |
 | `node tests/manager.test.cjs` | 51件成功。 |
 | `node tests/app.test.cjs` | 旧取り込み32件成功。 |
+| 接続検証版の単体テスト | 18件成功。 |
 | `PLAYWRIGHT_MODULE=/home/wsl/workspace/kanji-lens/node_modules/playwright node tests/browser.cjs` | 管理画面と旧取り込み画面の操作検証が成功。合計119件の単体テストとは別枠 |
 | ローカルMarkdownリンク・構文・空白の確認 | 配置手順のリンク、全GAS/HTMLスクリプト構文、競合マーカー・末尾空白を確認 |
 
