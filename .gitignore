@@ -1,0 +1,12 @@
+# 認証情報・ローカル設定
+.env
+.env.*
+.clasp.json
+.clasprc.json
+.local/
+
+# アプリから保存したバックアップ（実際のフィルタ条件を含む）
+gmail-filters-*.json
+
+# 依存関係
+node_modules/
