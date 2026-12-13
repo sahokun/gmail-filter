@@ -10,3 +10,6 @@ gmail-filters-*.json
 
 # 依存関係
 node_modules/
+
+# テストが書き出すスクリーンショットとログ
+artifacts/

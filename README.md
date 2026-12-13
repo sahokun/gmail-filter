@@ -8,9 +8,9 @@ iPhoneから大量のGmailフィルタを管理する、個人用のGASアプリ
 - **[導入・使い方・実環境の確認手順](docs/manager-setup.md)**
 - [確定仕様](docs/specification.md) / [データ・反映・復旧の設計](docs/architecture.md)
 - [検証結果と完成確認](docs/verification.md)
-- [初期要件](docs/requirements.md) / [先行検証のユーザー報告](docs/probe-results.md)
+- [初期要件](docs/requirements.md) / [方式を選ぶための先行検証の結果](docs/probe-results.md)
 
-Apps Scriptに配置するのは `app/` の7ファイルです。旧版の3ファイルだけを置き換える手順とは異なります。詳しくは導入手順を参照してください。`probe/` は先行接続検証用で、管理版と混在させません。
+Apps Scriptに配置するのは `app/` の7ファイルです。旧版の3ファイルだけを置き換える手順とは異なります。詳しくは導入手順を参照してください。
 
 ローカル検証：
 
